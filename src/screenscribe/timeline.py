@@ -10,6 +10,7 @@ import base64
 import html
 import json
 import os
+import re
 from importlib import resources
 from pathlib import Path
 from string import Template
@@ -47,7 +48,10 @@ def build(segments: list[dict], screens: list[dict]) -> list[dict]:
             if last.get("speaker") == segment["speaker"] and len(last["text"]) < 500:
                 last["text"] += " " + segment["text"]
             else:
-                items.append({"start": segment["start"], "speaker": segment["speaker"], "text": segment["text"]})
+                item = {field: segment[field] for field in ("start", "speaker", "text")}
+                if "speaker_name" in segment:
+                    item["speaker_name"] = segment["speaker_name"]
+                items.append(item)
             continue
         screen = screens[index]
         if opened and not screen["major"]:
@@ -85,8 +89,8 @@ def summary(chapters: list[dict], duration: float) -> str:
     return f"Duration {clock(duration)}, speakers: {len(speakers)}, screens: {shown}"
 
 
-def speaker_name(number: int) -> str:
-    return f"Speaker {number}" if number else "Speaker ?"  # 0: too little speech to tell who it was
+def speaker_name(number: int, name: str = "") -> str:
+    return name or (f"Speaker {number}" if number else "Speaker ?")  # 0: too little speech to tell who it was
 
 
 def code(text: str) -> str:
@@ -104,7 +108,9 @@ def markdown(name: str, chapters: list[dict], screens: list[dict], duration: flo
                 out += ["```text", *lines, "```", ""]
         for item in chapter["items"]:
             if "speaker" in item:
-                out += [f"**[{clock(item['start'])}] {speaker_name(item['speaker'])}:** {item['text']}", ""]
+                label = speaker_name(item["speaker"], item.get("speaker_name", ""))
+                label = re.sub(r"([\\*_`\[\]])", lambda match: chr(92) + match[0], html.escape(label, quote=False))
+                out += [f"**[{clock(item['start'])}] {label}:** {item['text']}", ""]
             else:
                 added = screens[item["screen"]]["new"]
                 if len(added) <= 3:
@@ -143,7 +149,7 @@ def page(name: str, chapters: list[dict], screens: list[dict], duration: float, 
                 who = item["speaker"]
                 section.append(f'<p class="turn">{stamp(item["start"])}'
                                f'<button class="who s{(who - 1) % 8 + 1 if who else 0}" data-s="{who}">'
-                               f'{speaker_name(who)}</button>'
+                               f"{escape(speaker_name(who, item.get('speaker_name', '')))}</button>"
                                f'{escape(item["text"])}</p>')
             else:
                 screen = screens[item["screen"]]

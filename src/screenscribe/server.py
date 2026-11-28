@@ -10,6 +10,7 @@ import json
 import mimetypes
 import queue
 import re
+import tempfile
 import threading
 import time
 import traceback
@@ -94,6 +95,10 @@ def serve(root: Path, port: int, open_browser: bool) -> None:
                 self.reply(200, page, "text/html; charset=utf-8")
             elif parts == ["jobs"]:
                 self.reply(200, json.dumps({"dir": str(root), "jobs": jobs()}).encode())
+            elif parts == ["voice-profiles"]:
+                from .voice import profiles
+
+                self.reply(200, json.dumps(sorted(profiles())).encode())
             elif len(parts) == 3 and parts[0] == "files" and self.folder(parts[1]) and SAFE.fullmatch(parts[2]):
                 self.send_file(self.folder(parts[1]) / parts[2])
             else:
@@ -139,7 +144,15 @@ def serve(root: Path, port: int, open_browser: bool) -> None:
             url = urlsplit(self.path)
             parts = [unquote(part) for part in url.path.split("/") if part]
             query = parse_qs(url.query)
-            length = int(self.headers.get("Content-Length") or 0)
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+                if length < 0:
+                    raise ValueError
+            except ValueError:
+                self.close_connection = True
+                return self.reply(400, b'{"error": "Invalid content length."}')
+            if parts == ["voice-profiles"]:
+                return self.voice_profile(query, length)
             if parts == ["jobs"]:  # new job: make its folder and an empty recording file
                 name = Path(query.get("name", [""])[0]).name
                 name = re.sub(r"[^\w.\- ]", "_", name).lstrip(". ") or "recording.webm"
@@ -168,6 +181,35 @@ def serve(root: Path, port: int, open_browser: bool) -> None:
             else:
                 self.rfile.read(length)
                 self.reply(404, b'{"error": "not found"}')
+
+        def voice_profile(self, query, length):
+            from . import voice
+
+            name = query.get("name", [""])[0]
+            if length > 24 * 1024 * 1024:
+                self.close_connection = True
+                return self.reply(413, b'{"error": "The voice sample is too large."}')
+            try:
+                if length == 0 and query.get("action") == ["remove"]:
+                    voice.remove(name)
+                elif length:
+                    with tempfile.TemporaryDirectory() as folder:
+                        path = Path(folder) / "sample"
+                        with path.open("wb") as sample:
+                            remaining = length
+                            while remaining:
+                                chunk = self.rfile.read(min(remaining, 1 << 20))
+                                if not chunk:
+                                    raise ValueError("The voice sample upload was interrupted.")
+                                sample.write(chunk)
+                                remaining -= len(chunk)
+                        voice.enroll(name, path)
+                else:
+                    raise ValueError("Choose or record a voice sample.")
+            except (ValueError, OSError) as error:
+                self.close_connection = True
+                return self.reply(400, json.dumps({"error": str(error)}).encode())
+            self.reply(200, b"{}")
 
     threading.Thread(target=work, daemon=True).start()
     server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
