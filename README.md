@@ -174,3 +174,66 @@ SCREENSCRIBE_SAMPLE=sample/sample.webm uv run pytest tests/test_end_to_end.py
 | Screen text | PP-OCRv6 tiny detector, PP-OCRv5 Cyrillic recognizer | [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) via RapidOCR |
 
 The code is MIT. The models have their own licenses: check them before commercial use.
+
+## Shared history and Linux call recording
+
+On the Linux desktop, record the microphone and the playback monitor with
+FFmpeg and PulseAudio (PipeWire's PulseAudio compatibility also works):
+
+```bash
+uv run screenscribe record-call Telegram
+```
+
+Use `Telemost`, `Zoom`, or `Teams` in place of `Telegram` for those calls.
+Start recording when the call begins and press Enter to stop and transcribe.
+The desktop recorder captures everything routed to the selected output, so stop
+other playback during the call. For non-default devices, use `pactl list short
+sources` to find the source names, then pass `--mic SOURCE --playback MONITOR`.
+The microphone and the call playback must be audible on those sources. The
+recording stays in the desktop job directory.
+
+Start the history page on the same machine and use the same `--dir` for
+`serve`, `record-call`, and `history` if you change the default:
+
+```bash
+read -rsp 'History password (16 or more ASCII characters): ' SCREENSCRIBE_HISTORY_PASSWORD
+export SCREENSCRIBE_HISTORY_PASSWORD
+uv run screenscribe history
+```
+
+Open `http://127.0.0.1:8766` on the desktop and sign in as `screenscribe`.
+The page reads completed desktop jobs and shows their transcripts and
+speaker labels. Android uploads are stored in `.history.sqlite3` in the job
+directory. See [Android setup](android/README.md#shared-history).
+
+For access away from home, put **only the history service** behind a private
+HTTPS endpoint that forwards to `127.0.0.1:8766`. Enter the HTTPS origin in
+Android and use the same origin in your browser. The history service serves
+transcript text and speaker labels. Its web and API routes do not serve the
+recordings or screenshots. The original desktop recording interface stays on
+its own loopback port.
+
+## Voice profiles
+
+Open the local `screenscribe serve` page and find **Voice profiles**. Enter
+your name and choose a short recording of yourself speaking alone in a quiet
+room. Aim for 10–30 seconds. Everyone who wants a name in the transcript can
+add their own profile. Use a distinct name for each person.
+
+You can also manage profiles from the command line:
+
+```bash
+uv run screenscribe voice add "Your name" sample.wav
+uv run screenscribe voice list
+uv run screenscribe voice remove "Your name"
+```
+
+Later desktop transcriptions label a speaker when their voice matches a saved
+profile clearly. Weak or close matches keep the usual speaker number. You can
+replace a profile by saving a new sample under the same name. Removing a
+profile affects future transcriptions.
+
+The app saves a voice embedding on the device that enrolled it. The sample
+itself is not copied into the profile. The shared history receives names in
+transcripts and does not receive voice profiles. Add your profile separately
+on Android for recordings transcribed directly on the phone.

@@ -2,6 +2,14 @@
 
 ## Current goal
 
+Share transcript history and speaker labels between the web and Android apps
+using a server the user controls. Support access away from home through HTTPS.
+Keep recordings, screenshots, and voice profiles on the original device. The first call
+recording workflow runs on the desktop with Telegram, Telemost, Zoom, and Teams
+as test targets. Transcribe after recording stops.
+
+## Android
+
 Build an Android app that processes Russian recordings on the device. Keep
 transcription available offline after the models are installed.
 
@@ -9,7 +17,8 @@ transcription available offline after the models are installed.
   transcribe its audio on-device, and show Russian text with timestamps.
   Verify this on an Android device in airplane mode after model setup.
 - Next, add speaker labels, then screen OCR and the merged timeline. Add
-  in-app screen recording after imported files work end to end.
+  in-app screen recording after imported files work end to end. Voice profiles
+  identify enrolled voices locally and leave uncertain matches unnamed.
 - Keep Android code in `android/`. Use the desktop implementation as the
   reference for timestamp handling and Markdown, HTML, and JSON output.
   Keep the desktop CLI and web workflow working.
@@ -22,8 +31,8 @@ transcription available offline after the models are installed.
 - Start with the current Russian GigaAM model when checking Android runtime
   compatibility. Compare accuracy and speed on the same sample before changing
   the model.
-- Keep recordings and transcripts on the device. Use synthetic recordings in
-  tests and public examples. Keep real webinar recordings and outputs out of Git.
+- Use synthetic recordings in tests and public examples. Keep real webinar
+  recordings and outputs out of Git.
 
 ## Verification
 
