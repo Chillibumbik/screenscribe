@@ -1,9 +1,9 @@
 # ScreenScribe for Android
 
 Import a local audio or video file and get a Russian transcript with timestamps.
-The APK includes the same GigaAM v3 speech model as the desktop app. It can
-transcribe in airplane mode from the first launch. Local transcription works without an internet connection. Shared history
-uses the network only when you connect, refresh, or save a transcript.
+The APK includes the same GigaAM v3 speech model as the desktop app. Local
+transcription works without an internet connection. Shared history uses the
+network when you connect, refresh, or save a transcript.
 
 ## Build
 
@@ -28,9 +28,9 @@ The APK supports Android 8.0 or later on arm64 phones and x86-64 emulators.
 4. Try a silent video with no audio track and confirm that the app reports it.
 5. While transcribing a longer file, rotate the device, then try cancelling the job.
 
-This version covers imported files and speech. Speaker labels, screen OCR, and
-screen recording are later milestones. The transcript stays in the current app
-session. Use **Copy transcript** to keep it.
+This version covers imported files, speech, and voice profiles. Screen OCR
+and screen recording are later milestones. Use **Copy transcript** or
+**Save to history** to keep a transcript after the current app session.
 
 ## Shared history
 

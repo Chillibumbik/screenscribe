@@ -1,5 +1,7 @@
 # screenscribe
 
+[Инструкция на русском](README.ru.md)
+
 [![ci](https://github.com/Chillibumbik/screenscribe/actions/workflows/ci.yml/badge.svg)](https://github.com/Chillibumbik/screenscribe/actions/workflows/ci.yml)
 
 Local transcriber for calls and screen recordings. One recording goes in, one timeline comes
