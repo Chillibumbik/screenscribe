@@ -1,6 +1,6 @@
 # screenscribe
 
-[Инструкция на русском](README.ru.md)
+[Инструкция на русском](README.ru.md) · [Developer guide](DEVELOPMENT.md)
 
 [![ci](https://github.com/Chillibumbik/screenscribe/actions/workflows/ci.yml/badge.svg)](https://github.com/Chillibumbik/screenscribe/actions/workflows/ci.yml)
 
