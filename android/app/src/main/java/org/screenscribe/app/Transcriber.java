@@ -11,6 +11,9 @@ import com.k2fsa.sherpa.onnx.OfflineStream;
 import com.k2fsa.sherpa.onnx.OfflineTransducerModelConfig;
 
 import java.util.Arrays;
+import java.util.List;
+import java.util.HashMap;
+import java.util.ArrayList;
 import java.util.Locale;
 import java.util.Map;
 
@@ -29,13 +32,20 @@ final class Transcriber implements AudioDecoder.Output {
     private final VoiceProfiles voices;
     private final Map<String, float[]> profiles;
     private final StringBuilder transcript = new StringBuilder();
+    // Voices met so far, one mean voiceprint each: the recording is diarized in 20 s chunks, and
+    // these keep "Спикер 2" the same person from chunk to chunk.
+    private final List<float[]> speakers = new ArrayList<>();
+    private final Context context;
+    // TitaNet cosine: the same voice usually scores above 0.6, different voices below 0.4.
+    private static final double SAME_VOICE = 0.55;
     private final float[] buffer = new float[20 * RATE];
     private long firstTimeUs;
     private long processed;
     private int count;
 
-    private Transcriber(OfflineRecognizer recognizer, Progress progress,
+    private Transcriber(Context context, OfflineRecognizer recognizer, Progress progress,
                         VoiceProfiles voices, Map<String, float[]> profiles) {
+        this.context = context;
         this.recognizer = recognizer;
         this.progress = progress;
         this.voices = voices;
@@ -57,8 +67,8 @@ final class Transcriber implements AudioDecoder.Output {
         config.setModelConfig(model);
         OfflineRecognizer recognizer = new OfflineRecognizer(context.getAssets(), config);
         Map<String, float[]> profiles = VoiceProfiles.load(context);
-        try (VoiceProfiles voices = profiles.isEmpty() ? null : new VoiceProfiles(context)) {
-            Transcriber job = new Transcriber(recognizer, progress, voices, profiles);
+        try (VoiceProfiles voices = new VoiceProfiles(context)) { // always: every line gets a speaker
+            Transcriber job = new Transcriber(context, recognizer, progress, voices, profiles);
             AudioDecoder.decode(context, uri, job);
             if (job.count > 0) {
                 job.recognize(job.count);
@@ -122,7 +132,16 @@ final class Transcriber implements AudioDecoder.Output {
             if (turns == null || turns.length == 0) {
                 recognizeSpeech(audio, 0, length, null);
             } else {
-                Map<Integer, String> names = voices.identify(audio, turns, profiles);
+                Map<Integer, String> names = profiles.isEmpty() ? new HashMap<>()
+                        : voices.identify(audio, turns, profiles);
+                Map<Integer, float[]> prints = voices.voiceprints(audio, turns);
+                for (var turn : turns) { // numbers go in the order people start talking
+                    float[] print = prints.remove(turn.getSpeaker());
+                    if (print != null) {
+                        names.putIfAbsent(turn.getSpeaker(), Language.text(context, R.string.speaker, speaker(print)));
+                    }
+                }
+                String unknown = Language.text(context, R.string.speaker_unknown);
                 for (var turn : turns) {
                     if (Thread.interrupted()) {
                         throw new InterruptedException();
@@ -130,13 +149,43 @@ final class Transcriber implements AudioDecoder.Output {
                     int start = Math.max(0, (int) (turn.getStart() * RATE));
                     int end = Math.min(length, (int) (turn.getEnd() * RATE));
                     if (end > start) {
-                        recognizeSpeech(audio, start, end, names.get(turn.getSpeaker()));
+                        recognizeSpeech(audio, start, end, names.getOrDefault(turn.getSpeaker(), unknown));
                     }
                 }
             }
         }
         processed += length;
         progress.update(timestampUs(0), transcript.toString());
+    }
+
+    /** Number of this voice among the voices met so far (1-based); a new voice gets the next number. */
+    private int speaker(float[] voiceprint) {
+        int best = -1;
+        double score = SAME_VOICE;
+        for (int i = 0; i < speakers.size(); i++) {
+            double cosine = 0;
+            for (int k = 0; k < voiceprint.length; k++) {
+                cosine += voiceprint[k] * (double) speakers.get(i)[k];
+            }
+            if (cosine >= score) {
+                score = cosine;
+                best = i;
+            }
+        }
+        if (best < 0) {
+            speakers.add(voiceprint.clone());
+            return speakers.size();
+        }
+        float[] mean = speakers.get(best); // drift toward this chunk's print, then back to unit length
+        double norm = 0;
+        for (int k = 0; k < mean.length; k++) {
+            mean[k] = 0.8f * mean[k] + 0.2f * voiceprint[k];
+            norm += mean[k] * (double) mean[k];
+        }
+        for (int k = 0; k < mean.length; k++) {
+            mean[k] /= (float) Math.sqrt(norm);
+        }
+        return best + 1;
     }
 
     private void recognizeSpeech(float[] audio, int start, int end, String name) {

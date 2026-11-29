@@ -97,7 +97,7 @@ final class Events {
             "(?<!\\d)(\\d{1,2})\\s+(" + String.join("|", MONTHS) + ")(?!\\w)", FLAGS);
     private static final Pattern EVENING = Pattern.compile("^\\s*(?:час\\w*\\s+)?(вечера|дня)", FLAGS);
     // The speaker name, when there is one, is not part of the sentence.
-    private static final Pattern LINE = Pattern.compile("^\\[([\\d:]+)\\]\\s*(?:[^\\d:\\[\\]]{1,40}: )?(.*)$");
+    private static final Pattern LINE = Pattern.compile("^\\[([\\d:]+)\\]\\s*(?:[^\\d:\\[\\]][^:\\[\\]]{0,39}: )?(.*)$");
     private static final Pattern PAST = Pattern.compile("(?<!\\w)(?:вчера|позавчера|прошл\\w*)(?!\\w)", FLAGS);
     private static final String[][] DAY_WORDS = {{"послезавтра", "2"}, {"завтра", "1"}, {"сегодня", "0"}};
 

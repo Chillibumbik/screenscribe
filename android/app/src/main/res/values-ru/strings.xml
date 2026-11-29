@@ -91,4 +91,6 @@
     <string name="checking_meetings">Проверяю встречи локальной моделью…</string>
     <string name="model_checked">Готово. Встречи проверены локальной моделью.</string>
     <string name="model_failed">Локальная модель не запустилась, встречи найдены по правилам.</string>
+    <string name="speaker">Спикер %d</string>
+    <string name="speaker_unknown">Спикер ?</string>
 </resources>

@@ -50,7 +50,7 @@ import java.util.regex.Pattern;
 
 public final class MainActivity extends Language.Screen {
     private static final int PICK_RECORDING = 1;
-    private static final Pattern LINE = Pattern.compile("^(\\[[\\d:]+\\]) (?:([^\\d:\\[\\]]{1,40}): )?(.*)$");
+    private static final Pattern LINE = Pattern.compile("^(\\[[\\d:]+\\]) (?:([^\\d:\\[\\]][^:\\[\\]]{0,39}): )?(.*)$");
     // An Intent extra travels through Binder, which fails on very large payloads.
     private static final int MAX_DESCRIPTION = 4000;
 

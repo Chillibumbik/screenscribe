@@ -69,7 +69,6 @@ final class EventModel implements AutoCloseable {
         try (LlmInferenceSession session = LlmInferenceSession.createFromOptions(llm, options)) {
             session.addQueryChunk(Events.SYSTEM + "\n\n" + prompt);
             String reply = session.generateResponse();
-            android.util.Log.d("ScreenScribe", "Event model reply: " + reply);
             Matcher status = STATUS.matcher(reply);
             if (!status.find()) {
                 return null;

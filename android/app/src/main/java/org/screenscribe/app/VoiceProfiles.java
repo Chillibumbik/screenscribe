@@ -168,6 +168,20 @@ final class VoiceProfiles implements AutoCloseable {
         return names;
     }
 
+    /** One voiceprint per speaker of this chunk that has at least 1.5 s of clean speech. */
+    Map<Integer, float[]> voiceprints(float[] audio, OfflineSpeakerDiarizationSegment[] turns) {
+        Map<Integer, float[]> prints = new HashMap<>();
+        for (var entry : samples(audio, turns).entrySet()) {
+            if (entry.getValue().length >= RATE * 3 / 2) {
+                float[] vector = embed(entry.getValue());
+                if (vector != null) {
+                    prints.put(entry.getKey(), vector);
+                }
+            }
+        }
+        return prints;
+    }
+
     private static Map<Integer, float[]> samples(float[] audio, OfflineSpeakerDiarizationSegment[] turns) {
         Map<Integer, float[]> clips = new HashMap<>();
         Map<Integer, Integer> lengths = new HashMap<>();

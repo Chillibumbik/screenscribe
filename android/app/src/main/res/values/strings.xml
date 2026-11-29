@@ -91,4 +91,6 @@
     <string name="checking_meetings">Checking meetings with the on-device model…</string>
     <string name="model_checked">Done. Meetings checked by the on-device model.</string>
     <string name="model_failed">The on-device model did not start; meetings were found by rules.</string>
+    <string name="speaker">Speaker %d</string>
+    <string name="speaker_unknown">Speaker ?</string>
 </resources>
