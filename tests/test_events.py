@@ -63,3 +63,17 @@ def test_model_failure_keeps_the_rule_suggestion():
 
     found = events.find(call("Дедлайн в пятницу."), RECORDED, broken)
     assert [(event["when"], event["checked"]) for event in found] == [("2026-12-04", False)]
+
+
+def test_cancelled_meeting_is_not_offered():
+    found = events.find(call("Встречу с заказчиком в четверг в 15:00 отменяем.", "Да, отменяем."), RECORDED)
+    assert found == []
+    assert events.find(call("Встреча в четверг в 15:00.", "Отлично."), RECORDED) != []
+
+
+def test_cancelling_another_meeting_keeps_this_one():
+    found = events.find(call("Давай созвонимся завтра в 10:00?", "В 10 не могу, давай лучше в 12:00.",
+                             "Хорошо, тогда завтра в 12:00.",
+                             "А встречу с заказчиком в четверг в 15:00 отменяем.", "Да, отменяем."), RECORDED)
+    assert "2026-11-30T12:00" in [event["when"] for event in found]
+    assert "2026-12-03T15:00" not in [event["when"] for event in found]

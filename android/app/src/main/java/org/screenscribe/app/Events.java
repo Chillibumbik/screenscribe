@@ -25,9 +25,11 @@ final class Events {
         final String clock;
         final String text;
         final String context;
-        final String title;
+        String title;
         final LocalDateTime when;
         final boolean allDay;
+        boolean checked; // the on-device model confirmed it was agreed
+        int line;
 
         Event(String clock, String text, String context, String title, LocalDateTime when, boolean allDay) {
             this.clock = clock;
@@ -102,10 +104,140 @@ final class Events {
     private Events() {}
 
     /** Suggestions from transcript lines "[mm:ss] text"; `recorded` is when the recording was made. */
+    /** The language model's answer to {@link #prompt}: {status, title}, or null if unreadable. */
+    interface Asker {
+        String[] ask(String prompt) throws Exception;
+    }
+
+    static final String SYSTEM = "Ты разбираешь расшифровку рабочего разговора. Отвечай только JSON.";
+    private static final int CONTEXT = 3; // lines on each side of a candidate that the model reads
+    // Cancelled in the sentence itself or right after it; the 0.5B phone model misses this, so it is a rule.
+    private static final Pattern CANCELLED = Pattern.compile(
+            "(?<!\\w)(?:отмен\\w*|не будет|не состоится|не получится|снимаем)(?!\\w)",
+            Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+    // A calendar title carries no date or time: those are separate fields of the event.
+    private static final Pattern DATED = Pattern.compile("\\d|(?<!\\w)(?:сегодня|завтра|послезавтра)(?!\\w)",
+            Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+
     static List<Event> find(String transcript, LocalDateTime recorded) {
+        return find(transcript, recorded, null);
+    }
+
+    /**
+     * Rules find candidates and compute the date; `ask` (the on-device model, may be null) reads each
+     * one in context and keeps only what was agreed. Same steps as find() in events.py.
+     */
+    static List<Event> find(String transcript, LocalDateTime recorded, Asker ask) {
+        String[] lines = transcript.split("\n");
+        List<Event> events = new ArrayList<>();
+        for (Event event : candidates(lines, recorded)) {
+            if (cancelled(lines, event.line, recorded)) {
+                continue;
+            }
+            if (ask != null) {
+                String[] answer;
+                try {
+                    answer = ask.ask(prompt(lines, event, recorded));
+                } catch (Exception | LinkageError failed) {
+                    answer = null; // a model failure must not lose the rule's suggestion
+                }
+                if (answer != null) {
+                    if (!"agreed".equals(answer[0])) {
+                        continue; // moved, cancelled, or not a plan at all
+                    }
+                    String name = answer[1].trim().replaceAll("\\s+", " ");
+                    if (!name.isEmpty() && grounded(name, event.text) && !DATED.matcher(name).find()) {
+                        event.title = name.length() <= 60 ? name : name.substring(0, 60);
+                    }
+                    event.checked = true;
+                }
+            }
+            boolean repeated = false;
+            for (Event other : events) {
+                repeated |= other.checked && other.when.equals(event.when);
+            }
+            if (!repeated) {
+                events.add(event); // the same meeting confirmed twice ("в 10?" "да, в 10") is one event
+            }
+        }
+        // "В 10?" ... "давай лучше в 12": of two agreed times for one day said close together, the last one stands.
+        List<Event> kept = new ArrayList<>();
+        for (int i = 0; i < events.size(); i++) {
+            Event event = events.get(i);
+            boolean replaced = false;
+            for (int j = i + 1; j < events.size(); j++) {
+                Event later = events.get(j);
+                replaced |= event.checked && later.checked && later.when.toLocalDate().equals(event.when.toLocalDate())
+                        && later.line - event.line > 0 && later.line - event.line <= CONTEXT;
+            }
+            if (!replaced) {
+                kept.add(event);
+            }
+        }
+        return kept;
+    }
+
+    /**
+     * "Отменяем" in the sentence or in the next replies, until a reply names a date or time of its
+     * own (then it is about another meeting). Same as cancelled() in events.py.
+     */
+    private static boolean cancelled(String[] lines, int index, LocalDateTime recorded) {
+        for (int i = index; i < Math.min(lines.length, index + 3); i++) {
+            String text = lines[i].replaceFirst("^\\[[\\d:]+\\]\\s*", "").toLowerCase(new Locale("ru"));
+            if (i > index && (date(text, recorded.toLocalDate()) != null || time(text) != null)) {
+                return false;
+            }
+            if (CANCELLED.matcher(text).find()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** A model title is used only if its words come from the sentence (small models borrow topics). */
+    static boolean grounded(String name, String sentence) {
+        Locale russian = new Locale("ru");
+        String lower = sentence.toLowerCase(russian);
+        Matcher word = Pattern.compile("\\w{4,}").matcher(name.toLowerCase(russian));
+        while (word.find()) {
+            String found = word.group();
+            boolean kindWord = false;
+            for (String[] kind : KINDS) {
+                kindWord |= found.contains(kind[0]);
+            }
+            if (!kindWord && !lower.contains(found.substring(0, 4))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** The closed question about one candidate; keep in sync with prompt() in events.py. */
+    static String prompt(String[] lines, Event event, LocalDateTime recorded) {
+        Locale russian = new Locale("ru");
+        DateTimeFormatter day = DateTimeFormatter.ofPattern("d MMMM yyyy, EEEE", russian);
+        StringBuilder fragment = new StringBuilder();
+        for (int i = Math.max(0, event.line - CONTEXT); i < Math.min(lines.length, event.line + CONTEXT + 1); i++) {
+            fragment.append(i == event.line ? ">>> " : "").append(lines[i]).append('\n');
+        }
+        String when = event.when.format(day) + (event.allDay ? "" : ", " + event.when.format(DateTimeFormatter.ofPattern("HH:mm")));
+        return "Дата записи: " + recorded.format(day) + ".\n\nФрагмент разговора:\n" + fragment
+                + "\nВ строке >>> упомянуто событие на " + when + ".\n"
+                + "status - что это за упоминание:\n"
+                + "\"agreed\" - участники договорились или назначили встречу, созвон или срок на это время;\n"
+                + "\"changed\" - дальше во фрагменте время или дату поменяли;\n"
+                + "\"cancelled\" - событие отменили или от него отказались;\n"
+                + "\"no\" - это не план: прошлое, пример, предположение или вопрос без согласия.\n"
+                + "title - название для календаря по-русски только для события из строки >>>: что это и о чем, "
+                + "2-6 слов, с большой буквы. Без даты и времени, без слов из разговора вроде \"тогда\", \"хорошо\", "
+                + "\"давай\", \"не забудь\", \"созвонимся\". Примеры: \"Созвон по запуску рекламы\", "
+                + "\"Дедлайн по смете\", \"Встреча с юристами\".\n"
+                + "Ответ в формате {\"status\": \"...\", \"title\": \"...\"}";
+    }
+
+    private static List<Event> candidates(String[] lines, LocalDateTime recorded) {
         List<Event> events = new ArrayList<>();
         Set<String> seen = new HashSet<>();
-        String[] lines = transcript.split("\n");
         for (int index = 0; index < lines.length; index++) {
             Matcher parts = LINE.matcher(lines[index]);
             if (!parts.matches()) {
@@ -140,6 +272,7 @@ final class Events {
                 }
             }
             Event event = new Event(parts.group(1), text, around, name, when, time == null);
+            event.line = index;
             if (seen.add(when + "|" + event.title) && events.size() < 10) {
                 events.add(event);
             }

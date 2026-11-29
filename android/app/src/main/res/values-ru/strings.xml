@@ -85,4 +85,10 @@
     <string name="change_server">Сменить сервер</string>
     <string name="remove_confirm">Удалить голос %s?</string>
     <string name="cancel_action">Отмена</string>
+    <string name="model_download">Точнее с ИИ на телефоне (550 МБ)</string>
+    <string name="model_downloading">Модель скачивается в фоне, ход видно в уведомлении. Когда закончится, нажмите \"Проверить встречи с ИИ\".</string>
+    <string name="model_check">Проверить встречи с ИИ</string>
+    <string name="checking_meetings">Проверяю встречи локальной моделью…</string>
+    <string name="model_checked">Готово. Встречи проверены локальной моделью.</string>
+    <string name="model_failed">Локальная модель не запустилась, встречи найдены по правилам.</string>
 </resources>

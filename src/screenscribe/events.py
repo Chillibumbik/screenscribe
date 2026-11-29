@@ -22,6 +22,9 @@ DAY_MONTH = rf"(?<!\d)(\d{{1,2}})\s+({'|'.join(MONTHS)})(?!\w)"
 MAX_EVENTS = 10
 PAST = r"(?<!\w)(?:вчера|позавчера|прошл\w*)(?!\w)"  # "вчера на созвоне в 11" is history, not a plan
 CONTEXT = 3  # sentences on each side of a candidate that the model reads
+# Cancelled in the sentence itself or right after it; the 0.5B phone model misses this, so it is a rule.
+CANCELLED = r"(?<!\w)(?:отмен\w*|не будет|не состоится|не получится|снимаем)(?!\w)"
+DATED = r"\d|(?<!\w)(?:сегодня|завтра|послезавтра)(?!\w)"  # a calendar title has no date or time in it
 
 
 def find_date(text: str, today: date) -> date | None:
@@ -128,12 +131,26 @@ def candidates(segments: list[dict], recorded: datetime) -> list[dict]:
     return events[:MAX_EVENTS]
 
 
+def cancelled(segments: list[dict], index: int, recorded: datetime) -> bool:
+    """"Отменяем" in the sentence or in the next replies, until a reply names a date or time of its own
+    (then it is about another meeting)."""
+    for number in range(index, min(len(segments), index + 3)):
+        text = segments[number]["text"].lower()
+        if number > index and (find_date(text, recorded.date()) or find_time(text)):
+            return False
+        if re.search(CANCELLED, text):
+            return True
+    return False
+
+
 def find(segments: list[dict], recorded: datetime, ask=None) -> list[dict]:
     """Events agreed in the talk. Rules find candidates; `ask` (a local language model, see llm.py),
     when given, reads each one in context and keeps only what was actually agreed."""
     events = []
     for event in candidates(segments, recorded):
         index = event.pop("index")
+        if cancelled(segments, index, recorded):
+            continue
         if ask is not None:
             try:
                 answer = ask(prompt(segments, index, event, recorded))
@@ -143,7 +160,8 @@ def find(segments: list[dict], recorded: datetime, ask=None) -> list[dict]:
                 if answer.get("status") != "agreed":
                     continue  # moved, cancelled, or not a plan at all
                 name = " ".join(str(answer.get("title", "")).split())[:60]
-                event.update(title=name if name and grounded(name, event["text"]) else event["title"], checked=True)
+                good = name and grounded(name, event["text"]) and not re.search(DATED, name, re.IGNORECASE)
+                event.update(title=name if good else event["title"], checked=True)
         event["index"] = index
         if not any(other["checked"] and other["when"] == event["when"] for other in events):
             events.append(event)  # the same meeting confirmed twice ("в 10?" "да, в 10") is one event

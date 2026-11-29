@@ -85,4 +85,10 @@
     <string name="change_server">Change server</string>
     <string name="remove_confirm">Remove the voice %s?</string>
     <string name="cancel_action">Cancel</string>
+    <string name="model_download">Smarter check with on-device AI (550 MB)</string>
+    <string name="model_downloading">The model is downloading in the background, see the notification. When it is done, tap \"Check with AI\".</string>
+    <string name="model_check">Check meetings with AI</string>
+    <string name="checking_meetings">Checking meetings with the on-device model…</string>
+    <string name="model_checked">Done. Meetings checked by the on-device model.</string>
+    <string name="model_failed">The on-device model did not start; meetings were found by rules.</string>
 </resources>

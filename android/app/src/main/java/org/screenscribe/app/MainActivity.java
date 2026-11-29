@@ -286,6 +286,20 @@ public final class MainActivity extends Language.Screen {
         Button other = ui.outlined(getString(job.events.isEmpty() ? R.string.create_event : R.string.another_event));
         other.setOnClickListener(v -> addEvent(null));
         suggestions.addView(other, ui.gap(-1, -2, 8));
+        if (!job.modelChecked) {
+            boolean ready = EventModel.ready(this);
+            Button model = ui.tonal(getString(ready ? R.string.model_check : R.string.model_download));
+            model.setOnClickListener(v -> {
+                if (EventModel.ready(this)) {
+                    job.recheck(getApplicationContext());
+                } else {
+                    EventModel.download(getApplicationContext());
+                    job.message = getString(R.string.model_downloading);
+                    render();
+                }
+            });
+            suggestions.addView(model, ui.gap(-1, -2, 8));
+        }
     }
 
     /** Opens the phone's calendar with the event filled in; without one, Google Calendar on the web. */
@@ -389,6 +403,7 @@ public final class MainActivity extends Language.Screen {
         private String id;
         private Context appContext;
         private LocalDateTime recorded;
+        private volatile boolean modelChecked;
 
         void start(Context context, Uri uri, String filename, LocalDateTime when) {
             appContext = context;
@@ -410,15 +425,16 @@ public final class MainActivity extends Language.Screen {
                             update();
                         }
                     }));
+                    List<Events.Event> found = check(context, text);
                     main.post(() -> finish(text, Language.text(context,
-                            text.isEmpty() ? R.string.no_speech : R.string.done), false));
+                            text.isEmpty() ? R.string.no_speech : R.string.done), false, found));
                 } catch (InterruptedException error) {
-                    main.post(() -> finish(result, Language.text(context, R.string.cancelled), false));
+                    main.post(() -> finish(result, Language.text(context, R.string.cancelled), false, null));
                 } catch (Exception | LinkageError error) {
                     Log.w("ScreenScribe", "Transcription failed", error);
                     String detail = error instanceof java.io.IOException ? error.getMessage() : null;
                     main.post(() -> finish(result,
-                            detail == null ? Language.text(context, R.string.failed) : detail, true));
+                            detail == null ? Language.text(context, R.string.failed) : detail, true, null));
                 }
             }, "screenscribe-transcription");
             worker.start();
@@ -449,11 +465,47 @@ public final class MainActivity extends Language.Screen {
             update();
         }
 
+        /**
+         * Meetings in the text: rules, then the on-device model when it is downloaded. Runs on a
+         * worker thread; loading the model takes a few seconds and each candidate about one more.
+         */
+        private List<Events.Event> check(Context context, String text) {
+            modelChecked = false;
+            if (text.isEmpty() || !EventModel.ready(context)) {
+                return Events.find(text, recorded);
+            }
+            main.post(() -> {
+                message = Language.text(context, R.string.checking_meetings);
+                update();
+            });
+            try (EventModel model = new EventModel(context)) {
+                List<Events.Event> found = Events.find(text, recorded, model::ask);
+                modelChecked = true;
+                return found;
+            } catch (Exception | LinkageError failed) {
+                Log.w("ScreenScribe", "On-device model failed", failed);
+                return Events.find(text, recorded);
+            }
+        }
+
+        /** After the model is downloaded: check the meetings of the transcript on screen again. */
+        void recheck(Context context) {
+            String text = result;
+            failed = false;
+            worker = new Thread(() -> {
+                List<Events.Event> found = check(context, text);
+                main.post(() -> finish(text, Language.text(context, modelChecked
+                        ? R.string.model_checked : R.string.model_failed), false, found));
+            }, "screenscribe-meetings");
+            worker.start();
+            update();
+        }
+
         /** Keeps whatever was transcribed, also after Stop or an error halfway through. */
-        private void finish(String text, String finalMessage, boolean error) {
+        private void finish(String text, String finalMessage, boolean error, List<Events.Event> found) {
             worker = null;
             result = text;
-            events = Events.find(text, recorded);
+            events = found != null ? found : Events.find(text, recorded);
             failed = error;
             message = finalMessage;
             update();

@@ -31,6 +31,8 @@ android {
 dependencies {
     implementation files('libs/sherpa-onnx.aar')
     implementation 'org.jetbrains.kotlin:kotlin-stdlib:1.9.25'
+    // On-device language model that checks meetings in context; the model file is downloaded, not bundled.
+    implementation 'com.google.mediapipe:tasks-genai:0.10.35'
 }
 
 tasks.register('prepareSpeechAssets', Exec) {
