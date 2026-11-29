@@ -41,7 +41,7 @@ final class HistoryClient {
         try {
             uri = URI.create(url.trim());
         } catch (IllegalArgumentException invalid) {
-            throw new IllegalArgumentException("Enter the server’s HTTPS address.");
+            throw new IllegalArgumentException("Введите HTTPS-адрес сервера.");
         }
         boolean debug = (context.getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0;
         boolean localTest = debug && "http".equals(uri.getScheme())
@@ -50,10 +50,10 @@ final class HistoryClient {
         if ((!localTest && !"https".equals(uri.getScheme())) || uri.getHost() == null
                 || uri.getUserInfo() != null || uri.getQuery() != null || uri.getFragment() != null
                 || !(path.isEmpty() || "/".equals(path))) {
-            throw new IllegalArgumentException("Enter the server’s HTTPS address without a path.");
+            throw new IllegalArgumentException("Введите HTTPS-адрес сервера без пути, например https://example.org");
         }
         if (password.length() < 16) {
-            throw new IllegalArgumentException("Enter the password set on the history server.");
+            throw new IllegalArgumentException("Введите пароль, заданный на сервере истории (от 16 символов).");
         }
         return new HistoryClient(uri, password);
     }
@@ -83,13 +83,13 @@ final class HistoryClient {
             }
             int status = connection.getResponseCode();
             if (status == 401) {
-                throw new IOException("The history server rejected the password.");
+                throw new IOException("Сервер истории не принял пароль.");
             }
             if (status == 204) {
                 return "";
             }
             if (status != 200) {
-                throw new IOException("The history server returned HTTP " + status + ".");
+                throw new IOException("Сервер истории ответил с ошибкой HTTP " + status + ".");
             }
             try (var stream = connection.getInputStream();
                  var output = new java.io.ByteArrayOutputStream()) {
@@ -97,7 +97,7 @@ final class HistoryClient {
                 int count;
                 while ((count = stream.read(buffer)) != -1) {
                     if (output.size() + count > 16 * 1024 * 1024) {
-                        throw new IOException("The history response is too large.");
+                        throw new IOException("Ответ сервера истории слишком большой.");
                     }
                     output.write(buffer, 0, count);
                 }

@@ -69,7 +69,7 @@ final class VoiceProfiles implements AutoCloseable {
         String trimmed = name.trim();
         if (trimmed.isEmpty() || trimmed.codePointCount(0, trimmed.length()) > 64
                 || trimmed.codePoints().anyMatch(Character::isISOControl)) {
-            throw new IllegalArgumentException("Enter a name of up to 64 printable characters.");
+            throw new IllegalArgumentException("Введите имя длиной до 64 символов.");
         }
         return trimmed;
     }
@@ -108,13 +108,13 @@ final class VoiceProfiles implements AutoCloseable {
             @Override
             public void sample(float value) {
                 if (length[0] == audio.length) {
-                    throw new IllegalArgumentException("Use a sample no longer than 45 seconds.");
+                    throw new IllegalArgumentException("Образец должен быть не длиннее 45 секунд.");
                 }
                 audio[length[0]++] = value;
             }
         });
         if (length[0] < 8 * RATE) {
-            throw new IllegalArgumentException("Use a sample with at least eight seconds of your own speech.");
+            throw new IllegalArgumentException("Нужно хотя бы 8 секунд вашей речи.");
         }
         float[] recording = Arrays.copyOf(audio, length[0]);
         try (VoiceProfiles engine = new VoiceProfiles(context)) {
@@ -124,7 +124,7 @@ final class VoiceProfiles implements AutoCloseable {
                 talk.merge(turn.getSpeaker(), turn.getEnd() - turn.getStart(), Float::sum);
             }
             if (talk.values().stream().filter(seconds -> seconds >= 2).count() > 1) {
-                throw new IllegalArgumentException("More than one voice was detected. Use just your own voice.");
+                throw new IllegalArgumentException("Слышно больше одного голоса. Нужна запись только вашей речи.");
             }
             for (float[] clip : samples(recording, turns).values()) {
                 if (clip.length >= 8 * RATE) {
@@ -135,14 +135,14 @@ final class VoiceProfiles implements AutoCloseable {
                             data.put((double) value);
                         }
                         if (!storage(context).edit().putString(label, data.toString()).commit()) {
-                            throw new java.io.IOException("Could not save the voice profile.");
+                            throw new java.io.IOException("Не удалось сохранить профиль голоса.");
                         }
                         return;
                     }
                 }
             }
         }
-        throw new IllegalArgumentException("The sample needs at least eight seconds of clear speech from one person.");
+        throw new IllegalArgumentException("Нужно хотя бы 8 секунд разборчивой речи одного человека.");
     }
 
     OfflineSpeakerDiarizationSegment[] turns(float[] audio) {

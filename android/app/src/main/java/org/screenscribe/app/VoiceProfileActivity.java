@@ -5,6 +5,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
+import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
@@ -14,6 +15,7 @@ import android.widget.TextView;
 
 public final class VoiceProfileActivity extends Activity {
     private static final int PICK_SAMPLE = 1;
+    private Ui ui;
     private EditText name;
     private Button choose;
     private TextView status;
@@ -26,39 +28,27 @@ public final class VoiceProfileActivity extends Activity {
         if (state != null) {
             pendingName = state.getString("sampleName");
         }
-        ScrollView scroll = new ScrollView(this);
-        LinearLayout page = new LinearLayout(this);
-        page.setOrientation(LinearLayout.VERTICAL);
-        page.setOnApplyWindowInsetsListener((view, insets) -> {
-            int pad = (int) (16 * getResources().getDisplayMetrics().density);
-            view.setPadding(pad + insets.getSystemWindowInsetLeft(), pad + insets.getSystemWindowInsetTop(),
-                    pad + insets.getSystemWindowInsetRight(), pad + insets.getSystemWindowInsetBottom());
-            return insets.consumeSystemWindowInsets();
-        });
-        TextView heading = new TextView(this);
-        heading.setText("Voice profiles");
-        heading.setTextSize(26);
-        page.addView(heading);
-        TextView guidance = new TextView(this);
-        guidance.setText("Record yourself speaking alone for 10–30 seconds, then choose the file. Saving the same name replaces that profile.");
-        page.addView(guidance);
-        name = new EditText(this);
-        name.setHint("Your name");
-        name.setSingleLine(true);
-        page.addView(name);
-        choose = new Button(this);
-        choose.setAllCaps(false);
-        choose.setText("Choose my voice sample");
+        ui = new Ui(this);
+        LinearLayout page = ui.page();
+        page.addView(ui.headline("Голоса"));
+        page.addView(ui.text("Запишите на диктофон 10-30 секунд своей речи в тишине и выберите файл."
+                + " Потом в расшифровках вместо номера появится ваше имя. Профиль хранится только на этом телефоне.",
+                15, ui.muted));
+        name = ui.field("Ваше имя", false);
+        page.addView(name, ui.gap(-1, -2, 16));
+        choose = ui.filled("Выбрать образец голоса");
         choose.setOnClickListener(view -> pick());
-        page.addView(choose);
-        status = new TextView(this);
+        page.addView(choose, ui.gap(-1, -2, 12));
+        status = ui.text("", 14, ui.muted);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        page.addView(status);
+        page.addView(status, ui.gap(-1, -2, 8));
+        page.addView(ui.label("Сохраненные голоса"), ui.gap(-1, -2, 20));
         profiles = new LinearLayout(this);
         profiles.setOrientation(LinearLayout.VERTICAL);
-        page.addView(profiles);
-        scroll.addView(page);
-        setContentView(scroll);
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(profiles);
+        page.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        setContentView(page);
         showProfiles();
     }
 
@@ -92,15 +82,15 @@ public final class VoiceProfileActivity extends Activity {
         Uri sample = data.getData();
         String label = pendingName;
         Context context = getApplicationContext();
-        choose.setEnabled(false);
-        status.setText("Checking your voice sample…");
+        Ui.enable(choose, false);
+        status.setText("Проверяю образец голоса…");
         new Thread(() -> {
             try {
                 VoiceProfiles.enroll(context, sample, label);
-                completed("Voice profile saved.");
+                completed("Голос сохранен.");
             } catch (Exception | LinkageError error) {
                 String message = error.getMessage();
-                completed(message == null ? "Could not create a voice profile." : message);
+                completed(message == null ? "Не удалось создать профиль голоса." : message);
             }
         }, "screenscribe-voice-enrollment").start();
     }
@@ -109,7 +99,7 @@ public final class VoiceProfileActivity extends Activity {
         runOnUiThread(() -> {
             if (!isDestroyed() && !isFinishing()) {
                 status.setText(message);
-                choose.setEnabled(true);
+                Ui.enable(choose, true);
                 showProfiles();
             }
         });
@@ -117,22 +107,27 @@ public final class VoiceProfileActivity extends Activity {
 
     private void showProfiles() {
         profiles.removeAllViews();
-        VoiceProfiles.load(this).keySet().stream().sorted().forEach(label -> {
+        var names = VoiceProfiles.load(this).keySet().stream().sorted().toArray(String[]::new);
+        if (names.length == 0) {
+            profiles.addView(ui.text("Пока ни одного. Добавьте свой голос, чтобы в расшифровке было видно, где говорите вы.",
+                    15, ui.muted), ui.gap(-1, -2, 8));
+        }
+        for (String label : names) {
             LinearLayout row = new LinearLayout(this);
-            TextView text = new TextView(this);
-            text.setText(label);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(ui.dp(16), ui.dp(4), ui.dp(4), ui.dp(4));
+            row.setBackground(ui.shape(ui.surface, 12, ui.line));
+            TextView text = ui.text(label, 16, ui.ink);
             row.addView(text, new LinearLayout.LayoutParams(0, -2, 1));
-            Button remove = new Button(this);
-            remove.setAllCaps(false);
-            remove.setText("Remove");
-            remove.setContentDescription("Remove voice profile for " + label);
+            Button remove = ui.tonal("Удалить");
+            remove.setContentDescription("Удалить голос " + label);
             remove.setOnClickListener(view -> {
                 VoiceProfiles.remove(this, label);
-                status.setText("Voice profile removed.");
+                status.setText("Голос удален. Старые расшифровки не меняются.");
                 showProfiles();
             });
             row.addView(remove);
-            profiles.addView(row);
-        });
+            profiles.addView(row, ui.gap(-1, -2, 8));
+        }
     }
 }

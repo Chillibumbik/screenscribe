@@ -11,11 +11,13 @@ import html
 import json
 import os
 import re
+from datetime import datetime
 from importlib import resources
 from pathlib import Path
 from string import Template
 from urllib.parse import quote
 
+from . import events as calendar
 from .screen import key
 
 LEGEND = (
@@ -98,7 +100,7 @@ def code(text: str) -> str:
     return "`" + text.replace("`", "'") + "`"
 
 
-def markdown(name: str, chapters: list[dict], screens: list[dict], duration: float) -> str:
+def markdown(name: str, chapters: list[dict], screens: list[dict], duration: float, events: list[dict] = ()) -> str:
     out = [f"# {name}", "", summary(chapters, duration), "", LEGEND, ""]
     for chapter in chapters:
         if chapter["screen"] is not None:
@@ -118,10 +120,17 @@ def markdown(name: str, chapters: list[dict], screens: list[dict], duration: flo
                 else:  # too much for one line
                     lines = [line.replace("```", "'''") for line in added]
                     out += [f"> [{clock(item['start'])}] Screen update:", "", "```text", *lines, "```", ""]
+    if events:
+        out += ["## Possible calendar events", ""]
+        for event in events:
+            label = re.sub(r"([\\*_`\[\]])", lambda match: chr(92) + match[0], html.escape(event["title"], quote=False))
+            out += [f"- [{event['when']}] {label} - [Add to Google Calendar]({event['url']})"]
+        out.append("")
     return "\n".join(out)
 
 
-def page(name: str, chapters: list[dict], screens: list[dict], duration: float, media: str) -> str:
+def page(name: str, chapters: list[dict], screens: list[dict], duration: float, media: str,
+         events: list[dict] = ()) -> str:
     """The HTML viewer; `media` is the URL of the recording for the player."""
     escape = html.escape
 
@@ -157,23 +166,33 @@ def page(name: str, chapters: list[dict], screens: list[dict], duration: float, 
                                f'<pre>{escape(chr(10).join(screen["new"]))}</pre>{picture(screen)}</div>')
         section.append("</div></section>")
         body.append("".join(section))
+    if events:
+        rows = "".join(f'<li>{stamp(event["start"])}[{escape(event["when"])}] {escape(event["title"])} - '
+                       f'<a href="{escape(event["url"])}" target="_blank" rel="noopener">Add to Google Calendar</a></li>'
+                       for event in events)
+        body.append(f'<section class="events"><h2>Possible calendar events</h2><ul>{rows}</ul></section>')
     template = Template(resources.files(__package__).joinpath("viewer.html").read_text("utf-8"))
     return template.substitute(title=escape(name), meta=escape(summary(chapters, duration)),
                                outline="".join(outline), chapters="\n".join(body), media=escape(media))
 
 
-def write(stem: Path, source: Path, segments: list[dict], screens: list[dict], duration: float) -> dict[str, Path]:
+def write(stem: Path, source: Path, segments: list[dict], screens: list[dict], duration: float,
+          recorded: datetime | None = None) -> dict[str, Path]:
     """Write <stem>.md, <stem>.html and <stem>.json; return their paths by extension."""
     chapters = build(segments, screens)
+    events = calendar.find(segments, recorded or datetime.fromtimestamp(source.stat().st_mtime))
+    for event in events:
+        event["url"] = calendar.google_url(event, source.name)
     raw = {"file": source.name, "duration": duration, "segments": segments,
-           "screens": [{name: value for name, value in screen.items() if name != "image"} for screen in screens]}
+           "screens": [{name: value for name, value in screen.items() if name != "image"} for screen in screens],
+           "events": events}
     try:
         media = quote(Path(os.path.relpath(source, stem.parent)).as_posix())
     except ValueError:  # Windows: the output folder is on another drive
         media = source.resolve().as_uri()
     outputs = {
-        "md": markdown(source.name, chapters, screens, duration),
-        "html": page(source.name, chapters, screens, duration, media),
+        "md": markdown(source.name, chapters, screens, duration, events),
+        "html": page(source.name, chapters, screens, duration, media, events),
         "json": json.dumps(raw, ensure_ascii=False, indent=1),
     }
     paths = {}

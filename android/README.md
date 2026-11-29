@@ -29,14 +29,22 @@ The APK supports Android 8.0 or later on arm64 phones and x86-64 emulators.
 5. While transcribing a longer file, rotate the device, then try cancelling the job.
 
 This version covers imported files, speech, and voice profiles. Screen OCR
-and screen recording are later milestones. Use **Copy transcript** or
-**Save to history** to keep a transcript after the current app session.
+and screen recording are later milestones. Use **Копировать** (Copy) or
+**В историю** (Save to history) to keep a transcript after the current app session.
+
+## Calendar suggestions
+
+After a transcription, sentences that set up a meeting or a deadline ("созвонимся
+завтра в 10:30", "дедлайн в пятницу") appear as cards above the transcript. A tap
+opens the phone's calendar with the event filled in, or Google Calendar on the web
+when no calendar app is installed. The rules match `src/screenscribe/events.py`;
+dates count from the file's modification time.
 
 ## Shared history
 
-Open **Shared history**, enter your server's HTTPS address and history
-password, and tap **Connect / Refresh**. Tap a transcript to read it. To send
-an Android transcript to the same history, use **Save to history** after the
+Open **Общая история** (Shared history), enter your server's HTTPS address and history
+password, and tap **Подключиться и обновить**. Tap a transcript to read it. To send
+an Android transcript to the same history, use **В историю** (Save to history) after the
 transcription completes. Desktop entries have speaker labels when the desktop
 recognizer produces them. Local Android transcription still works offline.
 
@@ -47,8 +55,8 @@ app. Use HTTPS for regular connections.
 ## Voice profiles
 
 Record yourself speaking alone for 10–30 seconds with your phone's recorder.
-In ScreenScribe, open **Voice profiles**, enter your name, and tap
-**Choose my voice sample**. Once saved, that name can appear when you
+In ScreenScribe, open **Голоса** (Voice profiles), enter your name, and tap
+**Выбрать образец голоса**. Once saved, that name can appear when you
 transcribe another recording on this phone. Short, overlapping, or unclear
 speech may stay unnamed. Removing a profile affects future transcriptions.
 

@@ -215,6 +215,15 @@ transcript text and speaker labels. Its web and API routes do not serve the
 recordings or screenshots. The original desktop recording interface stays on
 its own loopback port.
 
+## Calendar suggestions
+
+When the speech sets up a meeting or a deadline ("созвонимся завтра в 10:30",
+"дедлайн в пятницу"), the transcript ends with **Possible calendar events**: each
+one links to Google Calendar with the title, time and the sentence filled in. The
+JSON report lists them under `events`. Dates count from the recording's file time.
+The rules live in [events.py](src/screenscribe/events.py) and the Android app uses
+the same ones; they are simple patterns, so check an event before saving it.
+
 ## Voice profiles
 
 Open the local `screenscribe serve` page and find **Voice profiles**. Enter

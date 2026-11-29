@@ -30,7 +30,7 @@ final class AudioDecoder {
                     return;
                 }
             }
-            throw new IOException("This file has no audio track.");
+            throw new IOException("В этом файле нет звуковой дорожки.");
         } finally {
             extractor.release();
         }
@@ -92,11 +92,11 @@ final class AudioDecoder {
                     }
                     lastProgress = android.os.SystemClock.elapsedRealtime();
                 } else if (android.os.SystemClock.elapsedRealtime() - lastProgress > 15_000) {
-                    throw new IOException("The audio decoder stopped responding.");
+                    throw new IOException("Декодер звука перестал отвечать.");
                 }
             }
             if (!began) {
-                throw new IOException("The audio track is empty.");
+                throw new IOException("Звуковая дорожка пустая.");
             }
         } finally {
             codec.release();
@@ -120,7 +120,7 @@ final class AudioDecoder {
             encoding = format.containsKey(MediaFormat.KEY_PCM_ENCODING)
                     ? format.getInteger(MediaFormat.KEY_PCM_ENCODING) : AudioFormat.ENCODING_PCM_16BIT;
             if (inputRate <= 0 || channels <= 0) {
-                throw new IOException("The decoder returned an invalid audio format.");
+                throw new IOException("Декодер вернул неверный формат звука.");
             }
             switch (encoding) {
                 case AudioFormat.ENCODING_PCM_8BIT: bytesPerSample = 1; break;
@@ -128,7 +128,7 @@ final class AudioDecoder {
                 case AudioFormat.ENCODING_PCM_24BIT_PACKED: bytesPerSample = 3; break;
                 case AudioFormat.ENCODING_PCM_FLOAT:
                 case AudioFormat.ENCODING_PCM_32BIT: bytesPerSample = 4; break;
-                default: throw new IOException("This file uses an unsupported audio format.");
+                default: throw new IOException("Этот формат звука не поддерживается.");
             }
         }
 
