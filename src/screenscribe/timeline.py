@@ -177,10 +177,10 @@ def page(name: str, chapters: list[dict], screens: list[dict], duration: float, 
 
 
 def write(stem: Path, source: Path, segments: list[dict], screens: list[dict], duration: float,
-          recorded: datetime | None = None) -> dict[str, Path]:
+          recorded: datetime | None = None, ask=None) -> dict[str, Path]:
     """Write <stem>.md, <stem>.html and <stem>.json; return their paths by extension."""
     chapters = build(segments, screens)
-    events = calendar.find(segments, recorded or datetime.fromtimestamp(source.stat().st_mtime))
+    events = calendar.find(segments, recorded or datetime.fromtimestamp(source.stat().st_mtime), ask)
     for event in events:
         event["url"] = calendar.google_url(event, source.name)
     raw = {"file": source.name, "duration": duration, "segments": segments,

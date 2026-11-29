@@ -28,5 +28,11 @@ def process(source, out_dir=None, threads: int = 0, screen: bool = True,
     segments = transcribe(audio, threads, progress)
     del audio  # hundreds of MB for a long call; OCR needs the memory next
     screens = read_screens(source, threads, progress) if screen else []
+    from . import llm
+
+    ask = None
+    if llm.available():  # the `llm` extra is installed: let the model check each meeting in context
+        progress("Checking meetings and deadlines")
+        ask = llm.asker(threads)
     progress("Writing the transcript")
-    return timeline.write(out_dir / source.stem, source, segments, screens, length)
+    return timeline.write(out_dir / source.stem, source, segments, screens, length, ask=ask)

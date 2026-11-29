@@ -27,7 +27,6 @@
     <string name="saving">Сохраняю в историю…</string>
     <string name="saved">Сохранено в общую историю.</string>
     <string name="save_failed">Не удалось сохранить. %s</string>
-    <string name="event_details">Из расшифровки %1$s на %2$s: %3$s</string>
 
     <!-- Language -->
     <string name="language">Язык</string>

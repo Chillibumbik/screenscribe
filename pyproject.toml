@@ -16,6 +16,11 @@ dependencies = [
 [project.scripts]
 screenscribe = "screenscribe.cli:main"
 
+[project.optional-dependencies]
+llm = [
+    "llama-cpp-python>=0.3.16",
+]
+
 [dependency-groups]
 dev = ["pytest>=8"]
 

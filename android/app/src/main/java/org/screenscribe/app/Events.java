@@ -11,6 +11,7 @@ import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.TemporalAdjusters;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -23,13 +24,15 @@ final class Events {
     static final class Event {
         final String clock;
         final String text;
+        final String context;
         final String title;
         final LocalDateTime when;
         final boolean allDay;
 
-        Event(String clock, String text, String title, LocalDateTime when, boolean allDay) {
+        Event(String clock, String text, String context, String title, LocalDateTime when, boolean allDay) {
             this.clock = clock;
             this.text = text;
+            this.context = context;
             this.title = title;
             this.when = when;
             this.allDay = allDay;
@@ -63,7 +66,7 @@ final class Events {
         }
 
         String details(Context context, String fileName) {
-            return context.getString(R.string.event_details, fileName, clock, text);
+            return fileName + ", " + clock + "\n\n" + this.context; // the talk around it, not just one sentence
         }
     }
 
@@ -101,8 +104,9 @@ final class Events {
     static List<Event> find(String transcript, LocalDateTime recorded) {
         List<Event> events = new ArrayList<>();
         Set<String> seen = new HashSet<>();
-        for (String line : transcript.split("\n")) {
-            Matcher parts = LINE.matcher(line);
+        String[] lines = transcript.split("\n");
+        for (int index = 0; index < lines.length; index++) {
+            Matcher parts = LINE.matcher(lines[index]);
             if (!parts.matches()) {
                 continue;
             }
@@ -119,7 +123,9 @@ final class Events {
             }
             LocalDate on = day != null ? day : recorded.toLocalDate();
             LocalDateTime when = time != null ? on.atTime(time[0], time[1]) : on.atStartOfDay();
-            Event event = new Event(parts.group(1), text, title(text), when, time == null);
+            String around = String.join("\n", Arrays.copyOfRange(lines, Math.max(0, index - 1),
+                    Math.min(lines.length, index + 2)));
+            Event event = new Event(parts.group(1), text, around, title(text), when, time == null);
             if (seen.add(when + "|" + event.title) && events.size() < 10) {
                 events.add(event);
             }
@@ -173,14 +179,43 @@ final class Events {
         return null;
     }
 
+    // Event kind by the first meeting word in the sentence. Same as KINDS in events.py.
+    private static final String[][] KINDS = {{"созвон", "Созвон"}, {"звонок", "Созвон"}, {"звонк", "Созвон"},
+            {"встреч", "Встреча"}, {"встретимся", "Встреча"}, {"дейлик", "Дейлик"}, {"планерк", "Планерка"},
+            {"митинг", "Митинг"}, {"совещани", "Совещание"}, {"демо", "Демо"}, {"дедлайн", "Дедлайн"},
+            {"ревью", "Ревью"}, {"собеседовани", "Собеседование"}, {"презентаци", "Презентация"},
+            {"синк", "Синк"}, {"стендап", "Стендап"}, {"ретро", "Ретро"}, {"обсудим", "Обсуждение"}};
+    private static final Pattern FILLER = Pattern.compile("(?<!\\w)(?:тогда|хорошо|ок|окей|ладно|отлично|договорились"
+            + "|значит|кстати|ну|так|еще|ещ\\w|давай\\w*|не забудь\\w*|напомин\\w*|и|а|но|у нас|будет|будем|сегодня"
+            + "|завтра|послезавтра|утра|вечера|дня|часов|часа)(?!\\w)", FLAGS);
+
+    /** "Хорошо, и не забудь дедлайн по отчету в пятницу." -> "Дедлайн по отчету". */
     static String title(String text) {
-        if (text.length() <= 60) {
-            return text;
+        Locale russian = new Locale("ru");
+        String lower = text.toLowerCase(russian);
+        int first = Integer.MAX_VALUE;
+        String stem = null;
+        String kind = null;
+        for (String[] candidate : KINDS) {
+            int at = lower.indexOf(candidate[0]);
+            if (at >= 0 && at < first) {
+                first = at;
+                stem = candidate[0];
+                kind = candidate[1];
+            }
         }
-        String cut = text.substring(0, 60);
-        if (text.charAt(60) != ' ' && cut.contains(" ")) {
-            cut = cut.substring(0, cut.lastIndexOf(' '));
+        if (stem == null) {
+            return text.length() <= 60 ? text : text.substring(0, 60);
         }
-        return cut.replaceAll("[ ,.;:]+$", "") + "…";
+        String rest = lower.replaceFirst("\\w*" + stem + "\\w*", " ");
+        for (Pattern pattern : new Pattern[]{WEEKDAY, DAY_MONTH, AFTER_PREPOSITION, CLOCK, FILLER}) {
+            rest = pattern.matcher(rest).replaceAll(" ");
+        }
+        rest = rest.replaceAll("[^\\w\\s-]", " ").trim().replaceAll("\\s+", " ");
+        if (rest.isEmpty() || rest.equals(kind.toLowerCase(russian))) {
+            return kind;
+        }
+        String named = rest.matches("(по|с|со|для|о|об|про|на) .*") ? kind + " " + rest : kind + ": " + rest;
+        return named.length() <= 60 ? named : named.substring(0, 60);
     }
 }

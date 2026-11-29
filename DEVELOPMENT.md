@@ -5,7 +5,7 @@ record Linux desktop calls and combine speech with screen text. The Android app
 imports recordings and runs speech recognition on the phone. Both clients can
 read the same transcript history.
 
-See the [user guide in Russian](README.ru.md) for day-to-day instructions and
+See the [project page](README.md) for day-to-day instructions and
 [AGENTS.md](AGENTS.md) for project rules.
 
 ## Run the desktop app

@@ -27,7 +27,6 @@
     <string name="saving">Saving to history…</string>
     <string name="saved">Saved to shared history.</string>
     <string name="save_failed">Could not save. %s</string>
-    <string name="event_details">From the transcript of %1$s at %2$s: %3$s</string>
 
     <!-- Language -->
     <string name="language">Language</string>

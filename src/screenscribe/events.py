@@ -20,6 +20,7 @@ AFTER_PREPOSITION = rf"(?<!\w)(?:в|к|на|до|с)\s+(\d{{1,2}})(?:[:.](\d\d))
 WEEKDAY = rf"(?<!\w)(?:в|во|на|к|до)\s+({'|'.join(WEEKDAYS)})(?!\w)"
 DAY_MONTH = rf"(?<!\d)(\d{{1,2}})\s+({'|'.join(MONTHS)})(?!\w)"
 MAX_EVENTS = 10
+CONTEXT = 3  # sentences on each side of a candidate that the model reads
 
 
 def find_date(text: str, today: date) -> date | None:
@@ -50,19 +51,48 @@ def find_time(text: str) -> tuple[int, int] | None:
     return None
 
 
+# Event kind by the first meeting word in the sentence, for titles made without the model.
+KINDS = (("созвон", "Созвон"), ("звонок", "Созвон"), ("звонк", "Созвон"), ("встреч", "Встреча"),
+         ("встретимся", "Встреча"), ("дейлик", "Дейлик"), ("планерк", "Планерка"), ("митинг", "Митинг"),
+         ("совещани", "Совещание"), ("демо", "Демо"), ("дедлайн", "Дедлайн"), ("ревью", "Ревью"),
+         ("собеседовани", "Собеседование"), ("презентаци", "Презентация"), ("синк", "Синк"),
+         ("стендап", "Стендап"), ("ретро", "Ретро"), ("обсудим", "Обсуждение"))
+FILLER = (r"(?<!\w)(?:тогда|хорошо|ок|окей|ладно|отлично|договорились|значит|кстати|ну|так|еще|ещ\w|"
+          r"давай\w*|не забудь\w*|напомин\w*|и|а|но|у нас|будет|будем|сегодня|завтра|послезавтра|"
+          r"утра|вечера|дня|часов|часа)(?!\w)")
+PREPOSITIONS = ("по ", "с ", "со ", "для ", "о ", "об ", "про ", "на ")
+
+
 def title(text: str) -> str:
-    if len(text) <= 60:
-        return text
-    cut = text[:60]
-    if text[60] != " " and " " in cut:
-        cut = cut.rsplit(" ", 1)[0]
-    return cut.rstrip(" ,.;:") + "…"
+    """"Хорошо, и не забудь дедлайн по отчету в пятницу." -> "Дедлайн по отчету"."""
+    lower = text.lower()
+    found = [(lower.find(stem), stem, kind) for stem, kind in KINDS if stem in lower]
+    if not found:
+        return text[:60]
+    _, stem, kind = min(found)
+    rest = re.sub(rf"\w*{stem}\w*", " ", lower, count=1)
+    for pattern in (WEEKDAY, DAY_MONTH, AFTER_PREPOSITION, CLOCK, FILLER):
+        rest = re.sub(pattern, " ", rest)
+    rest = " ".join(re.sub(r"[^\w\s-]", " ", rest).split())
+    if not rest or rest == kind.lower():
+        return kind
+    return (f"{kind} {rest}" if rest.startswith(PREPOSITIONS) else f"{kind}: {rest}")[:60]
 
 
-def find(segments: list[dict], recorded: datetime) -> list[dict]:
-    """Events suggested by the segments; `recorded` is the local naive time of the recording."""
+def context(segments: list[dict], index: int, around: int = 1) -> str:
+    """The sentence with its neighbours, for the calendar event's description."""
+    lines = []
+    for segment in segments[max(0, index - around):index + around + 1]:
+        seconds = int(segment["start"])
+        who = segment.get("speaker_name") or (f"Speaker {segment['speaker']}" if segment.get("speaker") else "Speaker ?")
+        lines.append(f"[{seconds // 60:02}:{seconds % 60:02}] {who}: {segment['text']}")
+    return "\n".join(lines)
+
+
+def candidates(segments: list[dict], recorded: datetime) -> list[dict]:
+    """Sentences that name a date or time together with a meeting word; the date math is done here."""
     events, seen = [], set()
-    for segment in segments:
+    for index, segment in enumerate(segments):
         text = segment["text"].lower()
         day, clock = find_date(text, recorded.date()), find_time(text)
         trigger = any(stem in text for stem in TRIGGERS)
@@ -70,12 +100,66 @@ def find(segments: list[dict], recorded: datetime) -> list[dict]:
             continue
         day = day or recorded.date()
         when = datetime.combine(day, datetime.min.time()).replace(hour=clock[0], minute=clock[1]) if clock else None
-        event = {"start": segment["start"], "text": segment["text"], "title": title(segment["text"]),
-                 "when": when.strftime("%Y-%m-%dT%H:%M") if when else day.isoformat(), "all_day": clock is None}
+        event = {"index": index, "start": segment["start"], "text": segment["text"], "title": title(segment["text"]),
+                 "context": context(segments, index),
+                 "when": when.strftime("%Y-%m-%dT%H:%M") if when else day.isoformat(), "all_day": clock is None,
+                 "checked": False}
         if (event["when"], event["title"]) not in seen:
             seen.add((event["when"], event["title"]))
             events.append(event)
     return events[:MAX_EVENTS]
+
+
+def find(segments: list[dict], recorded: datetime, ask=None) -> list[dict]:
+    """Events agreed in the talk. Rules find candidates; `ask` (a local language model, see llm.py),
+    when given, reads each one in context and keeps only what was actually agreed."""
+    events = []
+    for event in candidates(segments, recorded):
+        index = event.pop("index")
+        if ask is not None:
+            try:
+                answer = ask(prompt(segments, index, event, recorded))
+            except Exception:  # a model failure must not lose the rule's suggestion
+                answer = None
+            if answer is not None:
+                if answer.get("status") != "agreed":
+                    continue  # moved, cancelled, or not a plan at all
+                name = " ".join(str(answer.get("title", "")).split())[:60]
+                event.update(title=name or event["title"], checked=True)
+        if not any(other["checked"] and other["when"] == event["when"] for other in events):
+            events.append(event)  # the same meeting confirmed twice ("в 10?" "да, в 10") is one event
+    return events
+
+
+DAYS = "понедельник вторник среда четверг пятница суббота воскресенье".split()
+
+
+def spoken(moment: datetime | date, with_time: bool = False) -> str:
+    day = f"{moment.day} {MONTHS[moment.month - 1]} {moment.year}, {DAYS[moment.weekday()]}"
+    return day + (f", {moment:%H:%M}" if with_time else "")
+
+
+def prompt(segments: list[dict], index: int, event: dict, recorded: datetime) -> str:
+    """The closed question for the model: the candidate line marked >>> among its neighbours.
+    Keep in sync with android/.../Events.java."""
+    lines = []
+    for number in range(max(0, index - CONTEXT), min(len(segments), index + CONTEXT + 1)):
+        segment = segments[number]
+        who = segment.get("speaker_name") or (f"Speaker {segment['speaker']}" if segment.get("speaker") else "Speaker ?")
+        seconds = int(segment["start"])
+        lines.append(f"{'>>> ' if number == index else ''}[{seconds // 60:02}:{seconds % 60:02}] {who}: {segment['text']}")
+    when = date.fromisoformat(event["when"]) if event["all_day"] else datetime.fromisoformat(event["when"])
+    return (f"Дата записи: {spoken(recorded)}.\n\nФрагмент разговора:\n" + "\n".join(lines)
+            + f"\n\nВ строке >>> упомянуто событие на {spoken(when, not event['all_day'])}.\n"
+            + "status - что это за упоминание:\n"
+            + '"agreed" - участники договорились или назначили встречу, созвон или срок на это время;\n'
+            + '"changed" - дальше во фрагменте время или дату поменяли;\n'
+            + '"cancelled" - событие отменили или от него отказались;\n'
+            + '"no" - это не план: прошлое, пример, предположение или вопрос без согласия.\n'
+            + "title - название для календаря по-русски: что это за событие и о чем, 2-6 слов, с большой буквы. "
+            + 'Без даты и времени, без слов из разговора вроде "тогда", "хорошо", "давай", "не забудь", "созвонимся". '
+            + 'Примеры: "Созвон: просмотр демо", "Дедлайн по отчету", "Встреча с заказчиком по CRM".\n'
+            + 'Ответ в формате {"status": "...", "title": "..."}')
 
 
 def google_url(event: dict, file_name: str) -> str:
@@ -87,7 +171,7 @@ def google_url(event: dict, file_name: str) -> str:
         start = datetime.fromisoformat(event["when"])
         dates = f"{start:%Y%m%dT%H%M%S}/{start + timedelta(hours=1):%Y%m%dT%H%M%S}"
     seconds = int(event["start"])
-    details = f"From the transcript of {file_name} at {seconds // 60:02}:{seconds % 60:02}: {event['text']}"
+    details = f"{file_name}, {seconds // 60:02}:{seconds % 60:02}\n\n{event.get('context') or event['text']}"
     query = urlencode({"action": "TEMPLATE", "text": event["title"], "dates": dates, "details": details},
                       safe="/")
     return "https://calendar.google.com/calendar/render?" + query

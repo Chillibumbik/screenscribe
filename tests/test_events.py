@@ -34,3 +34,32 @@ def test_review_cases():
     assert whens("Созвон на 15 минут завтра.") == ["2026-11-30"]
     assert whens("Обсудим это за завтраком.") == []
     assert whens("Дедлайн 5.12, не забудь.") == []  # dd.mm dates are not read; at least no fake 05:12
+
+
+def call(*texts):
+    return [{"start": 5.0 * number, "end": 5.0 * number + 4, "speaker": 1 + number % 2, "text": text}
+            for number, text in enumerate(texts)]
+
+
+def test_model_keeps_only_agreed_events():
+    segments = call("Давай созвонимся завтра в 10:00.", "Нет, в 10 не могу, давай в 11:00.", "Ок, завтра в 11:00.")
+    asked = []
+
+    def ask(prompt):
+        asked.append(prompt)
+        return {"status": "changed", "title": "x"} if "10:00." in prompt.split(">>> ")[1].split("\n")[0] \
+            else {"status": "agreed", "title": "  Созвон  по проекту "}
+
+    found = events.find(segments, RECORDED, ask)
+    assert [(event["when"], event["title"], event["checked"]) for event in found] == \
+        [("2026-11-30T11:00", "Созвон по проекту", True)]  # 10:00 was moved; two 11:00 lines are one event
+    assert "Дата записи: 29 ноября 2026, воскресенье." in asked[0]
+    assert "30 ноября 2026, понедельник, 10:00" in asked[0] and "[00:05] Speaker 2:" in asked[0]
+
+
+def test_model_failure_keeps_the_rule_suggestion():
+    def broken(prompt):
+        raise RuntimeError("model crashed")
+
+    found = events.find(call("Дедлайн в пятницу."), RECORDED, broken)
+    assert [(event["when"], event["checked"]) for event in found] == [("2026-12-04", False)]
