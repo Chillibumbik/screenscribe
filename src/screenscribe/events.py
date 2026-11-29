@@ -20,6 +20,7 @@ AFTER_PREPOSITION = rf"(?<!\w)(?:в|к|на|до|с)\s+(\d{{1,2}})(?:[:.](\d\d))
 WEEKDAY = rf"(?<!\w)(?:в|во|на|к|до)\s+({'|'.join(WEEKDAYS)})(?!\w)"
 DAY_MONTH = rf"(?<!\d)(\d{{1,2}})\s+({'|'.join(MONTHS)})(?!\w)"
 MAX_EVENTS = 10
+PAST = r"(?<!\w)(?:вчера|позавчера|прошл\w*)(?!\w)"  # "вчера на созвоне в 11" is history, not a plan
 CONTEXT = 3  # sentences on each side of a candidate that the model reads
 
 
@@ -79,6 +80,19 @@ def title(text: str) -> str:
     return (f"{kind} {rest}" if rest.startswith(PREPOSITIONS) else f"{kind}: {rest}")[:60]
 
 
+def kind_of(text: str) -> str | None:
+    lower = text.lower()
+    found = [(lower.find(stem), kind) for stem, kind in KINDS if stem in lower]
+    return min(found)[1] if found else None
+
+
+def grounded(name: str, sentence: str) -> bool:
+    """A model title is used only if its words come from the sentence; small models
+    otherwise borrow a neighbour's topic or the prompt's example."""
+    words = [word for word in re.findall(r"\w{4,}", name.lower()) if not any(stem in word for stem, _ in KINDS)]
+    return all(word[:4] in sentence.lower() for word in words)
+
+
 def context(segments: list[dict], index: int, around: int = 1) -> str:
     """The sentence with its neighbours, for the calendar event's description."""
     lines = []
@@ -96,11 +110,15 @@ def candidates(segments: list[dict], recorded: datetime) -> list[dict]:
         text = segment["text"].lower()
         day, clock = find_date(text, recorded.date()), find_time(text)
         trigger = any(stem in text for stem in TRIGGERS)
-        if not ((day and (clock or trigger)) or (clock and trigger)):
+        if not ((day and (clock or trigger)) or (clock and trigger)) or re.search(PAST, text):
             continue
         day = day or recorded.date()
         when = datetime.combine(day, datetime.min.time()).replace(hour=clock[0], minute=clock[1]) if clock else None
-        event = {"index": index, "start": segment["start"], "text": segment["text"], "title": title(segment["text"]),
+        name = title(segment["text"])
+        if kind_of(segment["text"]) is None:  # "Ок, тогда завтра в 12:00": the kind was said just before
+            name = next((kind_of(segments[back]["text"]) for back in range(index - 1, max(-1, index - CONTEXT - 1), -1)
+                         if kind_of(segments[back]["text"])), name)
+        event = {"index": index, "start": segment["start"], "text": segment["text"], "title": name,
                  "context": context(segments, index),
                  "when": when.strftime("%Y-%m-%dT%H:%M") if when else day.isoformat(), "all_day": clock is None,
                  "checked": False}
@@ -125,10 +143,17 @@ def find(segments: list[dict], recorded: datetime, ask=None) -> list[dict]:
                 if answer.get("status") != "agreed":
                     continue  # moved, cancelled, or not a plan at all
                 name = " ".join(str(answer.get("title", "")).split())[:60]
-                event.update(title=name or event["title"], checked=True)
+                event.update(title=name if name and grounded(name, event["text"]) else event["title"], checked=True)
+        event["index"] = index
         if not any(other["checked"] and other["when"] == event["when"] for other in events):
             events.append(event)  # the same meeting confirmed twice ("в 10?" "да, в 10") is one event
-    return events
+    # "В 10?" ... "давай лучше в 12": of two agreed times for one day said close together, the last one stands.
+    kept = [event for number, event in enumerate(events)
+            if not any(later["checked"] and event["checked"] and later["when"][:10] == event["when"][:10]
+                       and 0 < later["index"] - event["index"] <= CONTEXT for later in events[number + 1:])]
+    for event in kept:
+        del event["index"]
+    return kept
 
 
 DAYS = "понедельник вторник среда четверг пятница суббота воскресенье".split()
@@ -156,9 +181,9 @@ def prompt(segments: list[dict], index: int, event: dict, recorded: datetime) ->
             + '"changed" - дальше во фрагменте время или дату поменяли;\n'
             + '"cancelled" - событие отменили или от него отказались;\n'
             + '"no" - это не план: прошлое, пример, предположение или вопрос без согласия.\n'
-            + "title - название для календаря по-русски: что это за событие и о чем, 2-6 слов, с большой буквы. "
+            + "title - название для календаря по-русски только для события из строки >>>: что это и о чем, 2-6 слов, с большой буквы. "
             + 'Без даты и времени, без слов из разговора вроде "тогда", "хорошо", "давай", "не забудь", "созвонимся". '
-            + 'Примеры: "Созвон: просмотр демо", "Дедлайн по отчету", "Встреча с заказчиком по CRM".\n'
+            + 'Примеры: "Созвон по запуску рекламы", "Дедлайн по смете", "Встреча с юристами".\n'
             + 'Ответ в формате {"status": "...", "title": "..."}')
 
 

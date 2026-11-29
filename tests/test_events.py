@@ -52,7 +52,7 @@ def test_model_keeps_only_agreed_events():
 
     found = events.find(segments, RECORDED, ask)
     assert [(event["when"], event["title"], event["checked"]) for event in found] == \
-        [("2026-11-30T11:00", "Созвон по проекту", True)]  # 10:00 was moved; two 11:00 lines are one event
+        [("2026-11-30T11:00", "Созвон", True)]  # 10:00 was moved; two 11:00 lines are one; an ungrounded title is not used
     assert "Дата записи: 29 ноября 2026, воскресенье." in asked[0]
     assert "30 ноября 2026, понедельник, 10:00" in asked[0] and "[00:05] Speaker 2:" in asked[0]
 

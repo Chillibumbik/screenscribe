@@ -96,6 +96,7 @@ final class Events {
     private static final Pattern EVENING = Pattern.compile("^\\s*(?:час\\w*\\s+)?(вечера|дня)", FLAGS);
     // The speaker name, when there is one, is not part of the sentence.
     private static final Pattern LINE = Pattern.compile("^\\[([\\d:]+)\\]\\s*(?:[^\\d:\\[\\]]{1,40}: )?(.*)$");
+    private static final Pattern PAST = Pattern.compile("(?<!\\w)(?:вчера|позавчера|прошл\\w*)(?!\\w)", FLAGS);
     private static final String[][] DAY_WORDS = {{"послезавтра", "2"}, {"завтра", "1"}, {"сегодня", "0"}};
 
     private Events() {}
@@ -118,14 +119,27 @@ final class Events {
             for (String stem : TRIGGERS) {
                 trigger |= lower.contains(stem);
             }
-            if (!((day != null && (time != null || trigger)) || (time != null && trigger))) {
+            if (!((day != null && (time != null || trigger)) || (time != null && trigger))
+                    || PAST.matcher(lower).find()) { // "вчера на созвоне в 11" is history, not a plan
                 continue;
             }
             LocalDate on = day != null ? day : recorded.toLocalDate();
             LocalDateTime when = time != null ? on.atTime(time[0], time[1]) : on.atStartOfDay();
             String around = String.join("\n", Arrays.copyOfRange(lines, Math.max(0, index - 1),
                     Math.min(lines.length, index + 2)));
-            Event event = new Event(parts.group(1), text, around, title(text), when, time == null);
+            String name = title(text);
+            for (int back = index - 1; name.equals(text.length() <= 60 ? text : text.substring(0, 60))
+                    && back >= Math.max(0, index - 3); back--) { // "Ок, тогда завтра в 12:00": kind said before
+                Matcher previous = LINE.matcher(lines[back]);
+                String earlier = previous.matches() ? title(previous.group(2).trim()) : "";
+                for (String[] candidate : KINDS) {
+                    if (earlier.startsWith(candidate[1])) {
+                        name = candidate[1];
+                        break;
+                    }
+                }
+            }
+            Event event = new Event(parts.group(1), text, around, name, when, time == null);
             if (seen.add(when + "|" + event.title) && events.size() < 10) {
                 events.add(event);
             }
