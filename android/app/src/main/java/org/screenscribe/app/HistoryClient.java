@@ -13,16 +13,27 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 
 final class HistoryClient {
+    private final Context context;
     private final URI base;
     private final String password;
 
-    private HistoryClient(URI base, String password) {
+    private HistoryClient(Context context, URI base, String password) {
+        this.context = context;
         this.base = base;
         this.password = password;
     }
 
     private static SharedPreferences preferences(Context context) {
         return context.getSharedPreferences("shared_history", Context.MODE_PRIVATE);
+    }
+
+    static boolean configured(Context context) {
+        try {
+            load(context);
+            return true;
+        } catch (IllegalArgumentException missing) {
+            return false;
+        }
     }
 
     static HistoryClient load(Context context) {
@@ -41,7 +52,7 @@ final class HistoryClient {
         try {
             uri = URI.create(url.trim());
         } catch (IllegalArgumentException invalid) {
-            throw new IllegalArgumentException("Введите HTTPS-адрес сервера.");
+            throw new IllegalArgumentException(Language.text(context, R.string.error_server_address));
         }
         boolean debug = (context.getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0;
         boolean localTest = debug && "http".equals(uri.getScheme())
@@ -50,12 +61,12 @@ final class HistoryClient {
         if ((!localTest && !"https".equals(uri.getScheme())) || uri.getHost() == null
                 || uri.getUserInfo() != null || uri.getQuery() != null || uri.getFragment() != null
                 || !(path.isEmpty() || "/".equals(path))) {
-            throw new IllegalArgumentException("Введите HTTPS-адрес сервера без пути, например https://example.org");
+            throw new IllegalArgumentException(Language.text(context, R.string.error_server_address));
         }
         if (password.length() < 16) {
-            throw new IllegalArgumentException("Введите пароль, заданный на сервере истории (от 16 символов).");
+            throw new IllegalArgumentException(Language.text(context, R.string.error_password_short));
         }
-        return new HistoryClient(uri, password);
+        return new HistoryClient(context.getApplicationContext(), uri, password);
     }
 
     String address() {
@@ -63,6 +74,15 @@ final class HistoryClient {
     }
 
     String request(String path, JSONObject payload) throws IOException {
+        try {
+            return send(path, payload);
+        } catch (java.net.UnknownHostException | java.net.ConnectException | java.net.SocketTimeoutException offline) {
+            // The raw messages ("Unable to resolve host ...") mean nothing to the user.
+            throw new IOException(Language.text(context, R.string.error_offline), offline);
+        }
+    }
+
+    private String send(String path, JSONObject payload) throws IOException {
         HttpURLConnection connection = (HttpURLConnection) base.resolve(path).toURL().openConnection();
         try {
             connection.setInstanceFollowRedirects(false);
@@ -83,13 +103,13 @@ final class HistoryClient {
             }
             int status = connection.getResponseCode();
             if (status == 401) {
-                throw new IOException("Сервер истории не принял пароль.");
+                throw new IOException(Language.text(context, R.string.error_password_rejected));
             }
             if (status == 204) {
                 return "";
             }
             if (status != 200) {
-                throw new IOException("Сервер истории ответил с ошибкой HTTP " + status + ".");
+                throw new IOException(Language.text(context, R.string.error_http, status));
             }
             try (var stream = connection.getInputStream();
                  var output = new java.io.ByteArrayOutputStream()) {
@@ -97,7 +117,7 @@ final class HistoryClient {
                 int count;
                 while ((count = stream.read(buffer)) != -1) {
                     if (output.size() + count > 16 * 1024 * 1024) {
-                        throw new IOException("Ответ сервера истории слишком большой.");
+                        throw new IOException(Language.text(context, R.string.error_too_large));
                     }
                     output.write(buffer, 0, count);
                 }

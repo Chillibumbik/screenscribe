@@ -28,6 +28,8 @@ final class Ui {
     final int tonal;
     final int onTonal;
     final int line;
+    final int outline;
+    final int error;
     final int[] voices;
 
     Ui(Activity activity) {
@@ -43,6 +45,9 @@ final class Ui {
         tonal = dark ? Color.rgb(35, 51, 45) : Color.rgb(220, 232, 226);
         onTonal = dark ? Color.rgb(205, 232, 221) : Color.rgb(18, 55, 47);
         line = dark ? Color.rgb(44, 58, 53) : Color.rgb(213, 222, 217);
+        // Edges of controls need 3:1 against the surface; dividers and cards can stay quieter.
+        outline = dark ? Color.rgb(116, 138, 128) : Color.rgb(112, 132, 123);
+        error = dark ? Color.rgb(242, 184, 181) : Color.rgb(179, 38, 30);
         voices = dark
                 ? new int[]{Color.rgb(143, 211, 188), Color.rgb(230, 184, 106), Color.rgb(155, 184, 240), Color.rgb(240, 155, 196)}
                 : new int[]{Color.rgb(32, 86, 74), Color.rgb(122, 75, 15), Color.rgb(43, 79, 138), Color.rgb(138, 43, 90)};
@@ -77,13 +82,29 @@ final class Ui {
     TextView headline(String value) {
         TextView view = text(value, 26, ink);
         view.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        heading(view);
         return view;
     }
 
     TextView label(String value) {
         TextView view = text(value, 14, muted);
         view.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        heading(view);
         return view;
+    }
+
+    private static void heading(View view) {
+        if (android.os.Build.VERSION.SDK_INT >= 28) {
+            view.setAccessibilityHeading(true);
+        }
+    }
+
+    /** A tappable surface with the same press ripple as the buttons. */
+    void pressable(View view, int fill, int color) {
+        view.setBackground(new RippleDrawable(ColorStateList.valueOf(Color.argb(40, Color.red(color),
+                Color.green(color), Color.blue(color))), shape(fill, 12, 0), null));
+        view.setClickable(true);
+        view.setFocusable(true);
     }
 
     GradientDrawable shape(int fill, int radius, int stroke) {
@@ -110,7 +131,7 @@ final class Ui {
     }
 
     Button outlined(String label) {
-        return button(label, surface, accent, line);
+        return button(label, surface, accent, outline);
     }
 
     private Button button(String label, int fill, int text, int stroke) {
@@ -125,6 +146,7 @@ final class Ui {
         button.setMinimumHeight(dp(48));
         button.setPadding(dp(12), dp(10), dp(12), dp(10));
         button.setSingleLine(true);
+        button.setEllipsize(android.text.TextUtils.TruncateAt.END);
         button.setBackground(new RippleDrawable(ColorStateList.valueOf(Color.argb(40, Color.red(text),
                 Color.green(text), Color.blue(text))), shape(fill, 24, stroke), null));
         return button;
@@ -145,9 +167,10 @@ final class Ui {
         field.setHintTextColor(muted);
         field.setMinHeight(dp(52));
         field.setPadding(dp(16), dp(12), dp(16), dp(12));
-        field.setBackground(shape(surface, 12, line));
+        field.setBackground(shape(surface, 12, outline));
         if (password) {
             field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+            field.setTypeface(Typeface.DEFAULT); // the password type switches the hint to monospace
         }
         return field;
     }

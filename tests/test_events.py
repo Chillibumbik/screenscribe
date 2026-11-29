@@ -27,3 +27,10 @@ def test_google_url():
 def test_day_of_month_is_not_a_time():
     found = events.find([{"start": 0, "text": "Демо к 5 декабря."}], datetime(2026, 11, 29, 12, 0))
     assert [event["when"] for event in found] == ["2026-12-05"]
+
+
+def test_review_cases():
+    assert whens("Созвон в 5 часов вечера.") == ["2026-11-29T17:00"]
+    assert whens("Созвон на 15 минут завтра.") == ["2026-11-30"]
+    assert whens("Обсудим это за завтраком.") == []
+    assert whens("Дедлайн 5.12, не забудь.") == []  # dd.mm dates are not read; at least no fake 05:12

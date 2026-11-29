@@ -12,10 +12,10 @@ WEEKDAYS = {"понедельник": 0, "вторник": 1, "среду": 2, "
 MONTHS = "января февраля марта апреля мая июня июля августа сентября октября ноября декабря".split()
 TRIGGERS = ("встреч", "созвон", "звонок", "звонк", "дейлик", "планерк", "митинг", "совещани", "демо", "дедлайн",
             "ревью", "собеседовани", "презентаци", "синк", "стендап", "ретро", "встретимся", "обсудим")
-# "в 2 раза", "на 50%", "к 5 декабря": a number, not a time
-NOT_TIME = (r"(?!\d)(?!\s*(?:раз|%|процент|человек|штук|тыс|млн|руб|лет|год"
+# "в 2 раза", "на 50%", "на 15 минут", "к 5 декабря": a number, not a time
+NOT_TIME = (r"(?!\d)(?!\s*(?:раз|%|процент|человек|штук|тыс|млн|руб|лет|год|минут|сек|дней|недел|месяц"
             r"|январ|феврал|март|апрел|ма[яй]|июн|июл|август|сентябр|октябр|ноябр|декабр))")
-CLOCK = rf"(?<!\d)(\d{{1,2}})[:.](\d\d){NOT_TIME}"
+CLOCK = rf"(?<!\d)(\d{{1,2}}):(\d\d){NOT_TIME}"  # "5.12" is a date, so a bare time needs a colon
 AFTER_PREPOSITION = rf"(?<!\w)(?:в|к|на|до|с)\s+(\d{{1,2}})(?:[:.](\d\d))?{NOT_TIME}"
 WEEKDAY = rf"(?<!\w)(?:в|во|на|к|до)\s+({'|'.join(WEEKDAYS)})(?!\w)"
 DAY_MONTH = rf"(?<!\d)(\d{{1,2}})\s+({'|'.join(MONTHS)})(?!\w)"
@@ -23,12 +23,9 @@ MAX_EVENTS = 10
 
 
 def find_date(text: str, today: date) -> date | None:
-    if "послезавтра" in text:
-        return today + timedelta(days=2)
-    if "завтра" in text:
-        return today + timedelta(days=1)
-    if "сегодня" in text:
-        return today
+    for word, days in (("послезавтра", 2), ("завтра", 1), ("сегодня", 0)):
+        if re.search(rf"(?<!\w){word}(?!\w)", text):  # not "завтрак"
+            return today + timedelta(days=days)
     if match := re.search(WEEKDAY, text):
         return today + timedelta(days=(WEEKDAYS[match[1]] - today.weekday() - 1) % 7 + 1)
     if match := re.search(DAY_MONTH, text):
@@ -47,7 +44,7 @@ def find_time(text: str) -> tuple[int, int] | None:
             hour, minute = int(match[1]), int(match[2] or 0)
             if hour > 23 or minute > 59:
                 continue
-            if hour < 12 and re.match(r"\s*(вечера|дня)", text[match.end():]):
+            if hour < 12 and re.match(r"\s*(?:час\w*\s+)?(вечера|дня)", text[match.end():]):
                 hour += 12
             return hour, minute
     return None

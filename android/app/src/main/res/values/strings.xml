@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Main screen -->
+    <string name="tagline">Meeting transcripts on your phone. Works offline.</string>
+    <string name="choose_recording">Choose recording</string>
+    <string name="stop">Stop</string>
+    <string name="stopping">Stopping…</string>
+    <string name="copy">Copy</string>
+    <string name="copied">Transcript copied</string>
+    <string name="save">Save</string>
+    <string name="save_description">Save to shared history</string>
+    <string name="shared_history">Shared history</string>
+    <string name="voices">Voices</string>
+    <string name="voices_description">Voice profiles</string>
+    <string name="hint_working">The transcript appears here as it is transcribed.</string>
+    <string name="hint_empty">1. Record the meeting with a voice recorder or a screen recording.\n2. Tap \"Choose recording\" and pick the file.\n3. Get the transcript with timestamps and the meetings to add to your calendar. No internet needed.</string>
+    <string name="add_to_calendar">Add to calendar</string>
+    <string name="add_to_calendar_description">Add to calendar: %1$s, %2$s</string>
+    <string name="no_calendar">This phone has no calendar app or browser.</string>
+    <string name="default_name">Recording</string>
+    <string name="loading_model">Loading the speech model…</string>
+    <string name="transcribed_until">Transcribed up to %s. Keep the app open.</string>
+    <string name="no_speech">No speech found.</string>
+    <string name="done">Done.</string>
+    <string name="cancelled">Transcription stopped.</string>
+    <string name="failed">Could not transcribe this file. Try another audio or video file.</string>
+    <string name="saving">Saving to history…</string>
+    <string name="saved">Saved to shared history.</string>
+    <string name="save_failed">Could not save. %s</string>
+    <string name="event_details">From the transcript of %1$s at %2$s: %3$s</string>
+
+    <!-- Language -->
+    <string name="language">Language</string>
+    <string name="language_description">Interface language: %s</string>
+    <string name="language_system">System default</string>
+
+    <!-- Shared history -->
+    <string name="history_intro">Transcripts from your computer and phone in one place. Recordings and voices stay on their devices.</string>
+    <string name="server_hint">Server address, e.g. https://…</string>
+    <string name="password_hint">Server password</string>
+    <string name="connect">Connect and refresh</string>
+    <string name="history_setup">Enter the server address and password. Start the server on your computer with "screenscribe history".</string>
+    <string name="history_empty">Nothing here yet. Save a transcript with "Save".</string>
+    <string name="history_count">Transcripts: %d</string>
+    <string name="all_transcripts">All transcripts</string>
+    <string name="loading">Loading…</string>
+    <string name="history_invalid">The history server sent an invalid response.</string>
+
+    <!-- Voices -->
+    <string name="voices_intro">Record 10-30 seconds of yourself speaking in a quiet room, then choose the file. Your name then appears in transcripts instead of a number. The profile stays on this phone.</string>
+    <string name="your_name">Your name</string>
+    <string name="choose_sample">Choose a voice sample</string>
+    <string name="checking_sample">Checking your voice sample…</string>
+    <string name="voice_saved">Voice saved.</string>
+    <string name="voice_failed">Could not create a voice profile.</string>
+    <string name="saved_voices">Saved voices</string>
+    <string name="no_voices">None yet. Add your voice to see where you speak in a transcript.</string>
+    <string name="remove">Remove</string>
+    <string name="remove_description">Remove voice %s</string>
+    <string name="voice_removed">Voice removed. Earlier transcripts keep their names.</string>
+
+    <!-- Errors -->
+    <string name="error_no_audio">This file has no audio track.</string>
+    <string name="error_decoder_stuck">The audio decoder stopped responding.</string>
+    <string name="error_empty_audio">The audio track is empty.</string>
+    <string name="error_bad_format">The decoder returned an invalid audio format.</string>
+    <string name="error_unsupported_format">This audio format is not supported.</string>
+    <string name="error_server_address">Enter the server\'s HTTPS address without a path, e.g. https://example.org</string>
+    <string name="error_password_short">Enter the password set on the history server (16 characters or more).</string>
+    <string name="error_password_rejected">The history server rejected the password.</string>
+    <string name="error_http">The history server returned HTTP %d.</string>
+    <string name="error_too_large">The history response is too large.</string>
+    <string name="error_name">Enter a name of up to 64 characters.</string>
+    <string name="error_sample_long">Use a sample no longer than 45 seconds.</string>
+    <string name="error_sample_short">Use a sample with at least 8 seconds of your own speech.</string>
+    <string name="error_many_voices">More than one voice was detected. Use a recording of just your voice.</string>
+    <string name="error_voice_save">Could not save the voice profile.</string>
+    <string name="error_voice_unclear">The sample needs at least 8 seconds of clear speech from one person.</string>
+    <string name="history">History</string>
+    <string name="events_heading">Add to your calendar?</string>
+    <string name="create_event">Create a calendar event</string>
+    <string name="another_event">Another event</string>
+    <string name="opened_in_calendar">Opened in your calendar. Tap to open again</string>
+    <string name="error_offline">Cannot reach the server. Check the address and your connection.</string>
+    <string name="refresh">Refresh</string>
+    <string name="change_server">Change server</string>
+    <string name="remove_confirm">Remove the voice %s?</string>
+    <string name="cancel_action">Cancel</string>
+</resources>

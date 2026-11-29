@@ -65,11 +65,11 @@ final class VoiceProfiles implements AutoCloseable {
         return context.getSharedPreferences("voice_profiles_titanet_small", Context.MODE_PRIVATE);
     }
 
-    static String validName(String name) {
+    static String validName(Context context, String name) {
         String trimmed = name.trim();
         if (trimmed.isEmpty() || trimmed.codePointCount(0, trimmed.length()) > 64
                 || trimmed.codePoints().anyMatch(Character::isISOControl)) {
-            throw new IllegalArgumentException("Введите имя длиной до 64 символов.");
+            throw new IllegalArgumentException(Language.text(context, R.string.error_name));
         }
         return trimmed;
     }
@@ -98,7 +98,7 @@ final class VoiceProfiles implements AutoCloseable {
     }
 
     static void enroll(Context context, Uri uri, String name) throws Exception {
-        String label = validName(name);
+        String label = validName(context, name);
         float[] audio = new float[45 * RATE];
         int[] length = {0};
         AudioDecoder.decode(context, uri, new AudioDecoder.Output() {
@@ -108,13 +108,13 @@ final class VoiceProfiles implements AutoCloseable {
             @Override
             public void sample(float value) {
                 if (length[0] == audio.length) {
-                    throw new IllegalArgumentException("Образец должен быть не длиннее 45 секунд.");
+                    throw new IllegalArgumentException(Language.text(context, R.string.error_sample_long));
                 }
                 audio[length[0]++] = value;
             }
         });
         if (length[0] < 8 * RATE) {
-            throw new IllegalArgumentException("Нужно хотя бы 8 секунд вашей речи.");
+            throw new IllegalArgumentException(Language.text(context, R.string.error_sample_short));
         }
         float[] recording = Arrays.copyOf(audio, length[0]);
         try (VoiceProfiles engine = new VoiceProfiles(context)) {
@@ -124,7 +124,7 @@ final class VoiceProfiles implements AutoCloseable {
                 talk.merge(turn.getSpeaker(), turn.getEnd() - turn.getStart(), Float::sum);
             }
             if (talk.values().stream().filter(seconds -> seconds >= 2).count() > 1) {
-                throw new IllegalArgumentException("Слышно больше одного голоса. Нужна запись только вашей речи.");
+                throw new IllegalArgumentException(Language.text(context, R.string.error_many_voices));
             }
             for (float[] clip : samples(recording, turns).values()) {
                 if (clip.length >= 8 * RATE) {
@@ -135,14 +135,14 @@ final class VoiceProfiles implements AutoCloseable {
                             data.put((double) value);
                         }
                         if (!storage(context).edit().putString(label, data.toString()).commit()) {
-                            throw new java.io.IOException("Не удалось сохранить профиль голоса.");
+                            throw new java.io.IOException(Language.text(context, R.string.error_voice_save));
                         }
                         return;
                     }
                 }
             }
         }
-        throw new IllegalArgumentException("Нужно хотя бы 8 секунд разборчивой речи одного человека.");
+        throw new IllegalArgumentException(Language.text(context, R.string.error_voice_unclear));
     }
 
     OfflineSpeakerDiarizationSegment[] turns(float[] audio) {

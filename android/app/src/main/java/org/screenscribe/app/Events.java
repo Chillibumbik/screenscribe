@@ -1,5 +1,6 @@
 package org.screenscribe.app;
 
+import android.content.Context;
 import android.net.Uri;
 
 import java.time.DayOfWeek;
@@ -44,24 +45,25 @@ final class Events {
             return allDay ? beginMillis() + 24 * 3600_000L : beginMillis() + 3600_000L;
         }
 
-        String label() {
-            String day = when.format(DateTimeFormatter.ofPattern("d MMMM, EEEE", new Locale("ru")));
+        String label(Context context) {
+            Locale locale = context.getResources().getConfiguration().getLocales().get(0);
+            String day = when.format(DateTimeFormatter.ofPattern("d MMMM, EEEE", locale));
             return allDay ? day : day + ", " + when.format(DateTimeFormatter.ofPattern("HH:mm"));
         }
 
-        Uri webUri(String fileName) {
+        Uri webUri(Context context, String fileName) {
             DateTimeFormatter stamp = DateTimeFormatter.ofPattern(allDay ? "yyyyMMdd" : "yyyyMMdd'T'HHmmss");
             LocalDateTime end = allDay ? when.plusDays(1) : when.plusHours(1);
             return Uri.parse("https://calendar.google.com/calendar/render").buildUpon()
                     .appendQueryParameter("action", "TEMPLATE")
                     .appendQueryParameter("text", title)
                     .appendQueryParameter("dates", when.format(stamp) + "/" + end.format(stamp))
-                    .appendQueryParameter("details", details(fileName))
+                    .appendQueryParameter("details", details(context, fileName))
                     .build();
         }
 
-        String details(String fileName) {
-            return "Из расшифровки " + fileName + " на " + clock + ": " + text;
+        String details(Context context, String fileName) {
+            return context.getString(R.string.event_details, fileName, clock, text);
         }
     }
 
@@ -77,18 +79,21 @@ final class Events {
     private static final String[] TRIGGERS = {"встреч", "созвон", "звонок", "звонк", "дейлик", "планерк",
             "митинг", "совещани", "демо", "дедлайн", "ревью", "собеседовани", "презентаци", "синк",
             "стендап", "ретро", "встретимся", "обсудим"};
-    // "в 2 раза", "на 50%", "к 5 декабря": a number, not a time
-    private static final String NOT_TIME = "(?!\\d)(?!\\s*(?:раз|%|процент|человек|штук|тыс|млн|руб|лет|год"
+    // "в 2 раза", "на 50%", "на 15 минут", "к 5 декабря": a number, not a time
+    private static final String NOT_TIME = "(?!\\d)(?!\\s*(?:раз|%|процент|человек|штук|тыс|млн|руб|лет|год|минут|сек|дней|недел|месяц"
             + "|январ|феврал|март|апрел|ма[яй]|июн|июл|август|сентябр|октябр|ноябр|декабр))";
     private static final Pattern AFTER_PREPOSITION = Pattern.compile(
             "(?<!\\w)(?:в|к|на|до|с)\\s+(\\d{1,2})(?:[:.](\\d\\d))?" + NOT_TIME, FLAGS);
-    private static final Pattern CLOCK = Pattern.compile("(?<!\\d)(\\d{1,2})[:.](\\d\\d)" + NOT_TIME, FLAGS);
+    // "5.12" is a date, so a bare time needs a colon
+    private static final Pattern CLOCK = Pattern.compile("(?<!\\d)(\\d{1,2}):(\\d\\d)" + NOT_TIME, FLAGS);
     private static final Pattern WEEKDAY = Pattern.compile(
             "(?<!\\w)(?:в|во|на|к|до)\\s+(" + String.join("|", WEEKDAY_NAMES) + ")(?!\\w)", FLAGS);
     private static final Pattern DAY_MONTH = Pattern.compile(
             "(?<!\\d)(\\d{1,2})\\s+(" + String.join("|", MONTHS) + ")(?!\\w)", FLAGS);
-    private static final Pattern EVENING = Pattern.compile("^\\s*(вечера|дня)", FLAGS);
-    private static final Pattern LINE = Pattern.compile("^\\[([\\d:]+)\\]\\s*(.*)$");
+    private static final Pattern EVENING = Pattern.compile("^\\s*(?:час\\w*\\s+)?(вечера|дня)", FLAGS);
+    // The speaker name, when there is one, is not part of the sentence.
+    private static final Pattern LINE = Pattern.compile("^\\[([\\d:]+)\\]\\s*(?:[^\\d:\\[\\]]{1,40}: )?(.*)$");
+    private static final String[][] DAY_WORDS = {{"послезавтра", "2"}, {"завтра", "1"}, {"сегодня", "0"}};
 
     private Events() {}
 
@@ -123,14 +128,10 @@ final class Events {
     }
 
     static LocalDate date(String text, LocalDate today) {
-        if (text.contains("послезавтра")) {
-            return today.plusDays(2);
-        }
-        if (text.contains("завтра")) {
-            return today.plusDays(1);
-        }
-        if (text.contains("сегодня")) {
-            return today;
+        for (String[] word : DAY_WORDS) {
+            if (Pattern.compile("(?<!\\w)" + word[0] + "(?!\\w)").matcher(text).find()) { // not "завтрак"
+                return today.plusDays(Integer.parseInt(word[1]));
+            }
         }
         Matcher weekday = WEEKDAY.matcher(text);
         if (weekday.find()) {

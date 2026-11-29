@@ -40,6 +40,11 @@ def record_call(root: Path, platform: str, mic: str | None, playback: str | None
             "-filter_complex", "[0:a][1:a]amix=inputs=2:duration=longest",
             "-ac", "1", "-c:a", "flac", "-sample_fmt", "s16", str(recording)]
     with subprocess.Popen(args, stdin=subprocess.PIPE, start_new_session=True) as process:
+        try:  # a wrong source makes FFmpeg quit at once: say so before the user talks through the call
+            process.wait(timeout=1.5)
+            raise RuntimeError(f"FFmpeg stopped at start. Check --mic {mic} and --playback {playback}.")
+        except subprocess.TimeoutExpired:
+            pass
         try:
             input(f"Recording {platform}. Press Enter to stop and transcribe.\n")
         except (KeyboardInterrupt, EOFError):

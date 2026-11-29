@@ -71,7 +71,7 @@ def serve(root: Path, password: str, port: int = 8766) -> None:
     with closing(_connect(root)) as db, db:
         db.execute("""CREATE TABLE IF NOT EXISTS history (
             id TEXT PRIMARY KEY, title TEXT NOT NULL, transcript TEXT NOT NULL,
-            created INTEGER NOT NULL DEFAULT (unixepoch()))""")
+            created INTEGER NOT NULL DEFAULT (strftime('%s', 'now')))""")
     credentials = b"Basic " + base64.b64encode(("screenscribe:" + password).encode())
 
     class Handler(BaseHTTPRequestHandler):

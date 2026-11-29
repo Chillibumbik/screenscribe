@@ -1,6 +1,6 @@
 package org.screenscribe.app;
 
-import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ClipboardManager;
@@ -18,10 +18,12 @@ import android.provider.OpenableColumns;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
 import android.text.style.ForegroundColorSpan;
+import android.text.style.LeadingMarginSpan;
 import android.text.style.StyleSpan;
-import android.text.style.TypefaceSpan;
 import android.util.Log;
+import android.view.Gravity;
 import android.view.View;
+import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
@@ -35,19 +37,26 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-public final class MainActivity extends Activity {
+public final class MainActivity extends Language.Screen {
     private static final int PICK_RECORDING = 1;
     private static final Pattern LINE = Pattern.compile("^(\\[[\\d:]+\\]) (?:([^\\d:\\[\\]]{1,40}): )?(.*)$");
+    // An Intent extra travels through Binder, which fails on very large payloads.
+    private static final int MAX_DESCRIPTION = 4000;
 
     private Ui ui;
     private Job job;
+    private TextView tagline;
     private TextView filename;
     private TextView status;
     private TextView transcript;
@@ -77,7 +86,8 @@ public final class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         job.listener = null;
-        if (isFinishing() && job.worker != null) {
+        // Rotation and a language change hand the job to the next instance; anything else ends it.
+        if (!isChangingConfigurations() && job.worker != null) {
             job.cancelled = true;
             job.worker.interrupt();
         }
@@ -86,109 +96,124 @@ public final class MainActivity extends Activity {
 
     private void buildView() {
         LinearLayout page = ui.page();
-        page.addView(ui.headline("ScreenScribe"));
-        page.addView(ui.text("Расшифровка встреч на телефоне. Работает без интернета.", 15, ui.muted));
+        LinearLayout header = new LinearLayout(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.addView(ui.headline("ScreenScribe"), new LinearLayout.LayoutParams(0, -2, 1));
+        Button language = ui.outlined(getResources().getConfiguration().getLocales().get(0)
+                .getLanguage().toUpperCase(Locale.ROOT));
+        language.setContentDescription(getString(R.string.language_description, currentLanguageName()));
+        language.setOnClickListener(v -> chooseLanguage());
+        header.addView(language);
+        page.addView(header);
+        tagline = ui.text(getString(R.string.tagline), 16, ui.muted);
+        page.addView(tagline);
 
         LinearLayout actions = new LinearLayout(this);
-        open = ui.filled("Выбрать запись");
+        open = ui.filled(getString(R.string.choose_recording));
         open.setOnClickListener(v -> chooseRecording());
         actions.addView(open, new LinearLayout.LayoutParams(0, -2, 1));
-        cancel = ui.tonal("Остановить");
+        cancel = ui.tonal(getString(R.string.stop));
         cancel.setOnClickListener(v -> {
             job.cancelled = true;
             job.worker.interrupt();
-            job.message = "Останавливаю…";
+            job.message = getString(R.string.stopping);
             render();
         });
         actions.addView(cancel, ui.weight(8));
         page.addView(actions, ui.gap(-1, -2, 16));
 
+        // One scrolling column: file, status, calendar suggestions, transcript, then the other screens.
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(0, 0, 0, ui.dp(8));
         filename = ui.text("", 16, ui.ink);
         filename.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        page.addView(filename, ui.gap(-1, -2, 16));
+        content.addView(filename, ui.gap(-1, -2, 4));
         status = ui.text("", 14, ui.muted);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        page.addView(status, ui.gap(-1, -2, 2));
+        content.addView(status, ui.gap(-1, -2, 2));
         progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         progress.setIndeterminate(true);
         progress.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(ui.accent));
-        page.addView(progress, ui.gap(-1, ui.dp(8), 6));
-
-        LinearLayout content = new LinearLayout(this);
-        content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(16));
+        content.addView(progress, ui.gap(-1, ui.dp(8), 6));
         suggestions = new LinearLayout(this);
         suggestions.setOrientation(LinearLayout.VERTICAL);
         content.addView(suggestions);
         transcript = ui.text("", 16, ui.ink);
         transcript.setTextIsSelectable(true);
         transcript.setLineSpacing(ui.dp(4), 1);
-        content.addView(transcript);
+        content.addView(transcript, ui.gap(-1, -2, 12));
+        LinearLayout tools = new LinearLayout(this);
+        Button history = ui.outlined(getString(R.string.history));
+        history.setOnClickListener(v -> startActivity(new Intent(this, HistoryActivity.class)));
+        tools.addView(history, new LinearLayout.LayoutParams(0, -2, 1));
+        Button voices = ui.outlined(getString(R.string.voices));
+        voices.setContentDescription(getString(R.string.voices_description));
+        voices.setOnClickListener(v -> startActivity(new Intent(this, VoiceProfileActivity.class)));
+        tools.addView(voices, ui.weight(8));
+        content.addView(tools, ui.gap(-1, -2, 16));
         ScrollView scroll = new ScrollView(this);
-        scroll.setFillViewport(true);
         scroll.addView(content);
-        ui.card(scroll);
-        LinearLayout.LayoutParams scrollLayout = new LinearLayout.LayoutParams(-1, 0, 1);
-        scrollLayout.topMargin = ui.dp(12);
-        page.addView(scroll, scrollLayout);
+        page.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
 
         exports = new LinearLayout(this);
-        Button copy = ui.tonal("Копировать");
+        Button copy = ui.tonal(getString(R.string.copy));
         copy.setOnClickListener(v -> {
             ClipboardManager clipboard = getSystemService(ClipboardManager.class);
             clipboard.setPrimaryClip(ClipData.newPlainText("ScreenScribe", job.result));
             if (android.os.Build.VERSION.SDK_INT < 33) {
-                Toast.makeText(this, "Текст скопирован", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, R.string.copied, Toast.LENGTH_SHORT).show();
             }
         });
         exports.addView(copy, new LinearLayout.LayoutParams(0, -2, 1));
-        sync = ui.tonal("В историю");
-        sync.setOnClickListener(v -> job.publish(getApplicationContext()));
+        sync = ui.tonal(getString(R.string.save));
+        sync.setContentDescription(getString(R.string.save_description));
+        sync.setOnClickListener(v -> {
+            if (HistoryClient.configured(this)) {
+                job.publish(getApplicationContext());
+            } else {
+                startActivity(new Intent(this, HistoryActivity.class)); // connect first, then save
+            }
+        });
         exports.addView(sync, ui.weight(8));
-        Button calendar = ui.tonal("Событие");
-        calendar.setContentDescription("Добавить событие в календарь");
-        calendar.setOnClickListener(v -> addEvent(null));
-        exports.addView(calendar, ui.weight(8));
-        page.addView(exports, ui.gap(-1, -2, 12));
-
-        LinearLayout tools = new LinearLayout(this);
-        Button history = ui.outlined("Общая история");
-        history.setOnClickListener(v -> startActivity(new Intent(this, HistoryActivity.class)));
-        tools.addView(history, new LinearLayout.LayoutParams(0, -2, 1));
-        Button voices = ui.outlined("Голоса");
-        voices.setContentDescription("Голосовые профили");
-        voices.setOnClickListener(v -> startActivity(new Intent(this, VoiceProfileActivity.class)));
-        tools.addView(voices, ui.weight(8));
-        page.addView(tools, ui.gap(-1, -2, 8));
+        page.addView(exports, ui.gap(-1, -2, 8));
         setContentView(page);
     }
 
     private void render() {
         boolean working = job.worker != null;
+        if (working) {
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        } else {
+            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        }
         Ui.enable(open, !working && !job.saving);
         cancel.setVisibility(working ? View.VISIBLE : View.GONE);
         Ui.enable(cancel, !job.cancelled);
-        progress.setVisibility(working ? View.VISIBLE : View.INVISIBLE);
+        progress.setVisibility(working ? View.VISIBLE : View.GONE);
+        tagline.setVisibility(job.name.isEmpty() ? View.VISIBLE : View.GONE);
         filename.setText(job.name);
         filename.setVisibility(job.name.isEmpty() ? View.GONE : View.VISIBLE);
         status.setText(job.message);
+        status.setTextColor(job.failed ? ui.error : ui.muted);
         status.setVisibility(job.message.isEmpty() ? View.GONE : View.VISIBLE);
         if (job.result.isEmpty()) {
+            transcript.setBackground(null);
+            transcript.setPadding(0, 0, 0, 0);
             transcript.setTextColor(ui.muted);
-            transcript.setText(working ? "Текст появится здесь по мере расшифровки."
-                    : "Выберите аудио или видео с речью: WAV, MP3, M4A, MP4. Здесь появится текст с таймкодами,"
-                    + " а голоса из профилей будут подписаны именами. Если в разговоре договорились о встрече,"
-                    + " приложение предложит добавить ее в календарь.");
+            transcript.setText(working ? R.string.hint_working : R.string.hint_empty);
         } else {
+            transcript.setBackground(ui.shape(ui.surface, 16, ui.line));
+            transcript.setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(16));
             transcript.setTextColor(ui.ink);
             transcript.setText(styled(job.result));
         }
-        showSuggestions();
-        exports.setVisibility(job.result.isEmpty() ? View.GONE : View.VISIBLE);
+        showSuggestions(working);
+        exports.setVisibility(!working && !job.result.isEmpty() ? View.VISIBLE : View.GONE);
         Ui.enable(sync, !job.saving);
     }
 
-    /** Timestamps in a quiet monospace, each speaker name in its own color. */
+    /** Muted timestamps with wrapped lines indented under the text, each speaker name in its own color. */
     private CharSequence styled(String text) {
         SpannableStringBuilder out = new SpannableStringBuilder();
         Map<String, Integer> colors = new HashMap<>();
@@ -199,8 +224,8 @@ public final class MainActivity extends Activity {
                 continue;
             }
             int start = out.length();
-            out.append(parts.group(1)).append("  ");
-            out.setSpan(new TypefaceSpan("monospace"), start, out.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            String stamp = parts.group(1) + "  ";
+            out.append(stamp);
             out.setSpan(new ForegroundColorSpan(ui.muted), start, out.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             if (parts.group(2) != null) {
                 String name = parts.group(2);
@@ -215,55 +240,65 @@ public final class MainActivity extends Activity {
                 out.setSpan(new ForegroundColorSpan(color), nameStart, out.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             }
             out.append(parts.group(3)).append('\n');
+            int indent = Math.round(transcript.getPaint().measureText(stamp));
+            // EXCLUSIVE: a paragraph flag would stretch this span over the lines appended after it.
+            out.setSpan(new LeadingMarginSpan.Standard(0, indent), start, out.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
         return out;
     }
 
-    private void showSuggestions() {
+    private void showSuggestions(boolean working) {
         suggestions.removeAllViews();
-        if (job.events.isEmpty()) {
+        if (working || job.result.isEmpty()) {
             suggestions.setVisibility(View.GONE);
             return;
         }
         suggestions.setVisibility(View.VISIBLE);
-        TextView heading = ui.label(job.events.size() == 1 ? "В разговоре упомянута встреча"
-                : "В разговоре упомянуты встречи");
-        heading.setTextColor(ui.accent);
-        suggestions.addView(heading);
+        if (!job.events.isEmpty()) {
+            TextView heading = ui.label(getString(R.string.events_heading));
+            heading.setTextColor(ui.accent);
+            suggestions.addView(heading, ui.gap(-1, -2, 12));
+        }
         for (Events.Event event : job.events) {
+            boolean opened = job.opened.contains(event);
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.VERTICAL);
             row.setPadding(ui.dp(14), ui.dp(10), ui.dp(14), ui.dp(12));
-            row.setBackground(ui.shape(ui.tonal, 12, 0));
+            ui.pressable(row, ui.tonal, ui.onTonal);
             row.setMinimumHeight(ui.dp(48));
-            TextView when = ui.text(event.label(), 14, ui.onTonal);
+            row.setAlpha(opened ? 0.7f : 1f);
+            TextView when = ui.text(event.label(this), 14, ui.onTonal);
             when.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
             row.addView(when);
-            row.addView(ui.text(event.title, 15, ui.onTonal));
-            TextView action = ui.text("Добавить в календарь", 14, ui.accent);
+            row.addView(ui.text(event.title, 16, ui.onTonal));
+            TextView action = ui.text(getString(opened ? R.string.opened_in_calendar : R.string.add_to_calendar),
+                    14, ui.accent);
             action.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
             row.addView(action, ui.gap(-2, -2, 6));
-            row.setClickable(true);
-            row.setFocusable(true);
-            row.setContentDescription("Добавить в календарь: " + event.label() + ", " + event.title);
-            row.setOnClickListener(v -> addEvent(event));
+            row.setContentDescription(getString(R.string.add_to_calendar_description, event.label(this), event.title));
+            row.setOnClickListener(v -> {
+                job.opened.add(event);
+                addEvent(event);
+                render();
+            });
             suggestions.addView(row, ui.gap(-1, -2, 8));
         }
-        View rule = new View(this);
-        rule.setBackgroundColor(ui.line);
-        suggestions.addView(rule, ui.gap(-1, ui.dp(1), 14));
-        suggestions.addView(new View(this), ui.gap(-1, ui.dp(10), 0));
+        Button other = ui.outlined(getString(job.events.isEmpty() ? R.string.create_event : R.string.another_event));
+        other.setOnClickListener(v -> addEvent(null));
+        suggestions.addView(other, ui.gap(-1, -2, 8));
     }
 
     /** Opens the phone's calendar with the event filled in; without one, Google Calendar on the web. */
     private void addEvent(Events.Event event) {
         Intent insert = new Intent(Intent.ACTION_INSERT).setData(CalendarContract.Events.CONTENT_URI);
         if (event == null) {
+            String description = job.result.length() > MAX_DESCRIPTION
+                    ? job.result.substring(0, MAX_DESCRIPTION) + "…" : job.result;
             insert.putExtra(CalendarContract.Events.TITLE, job.name.replaceFirst("\\.[^.]+$", ""))
-                    .putExtra(CalendarContract.Events.DESCRIPTION, job.result);
+                    .putExtra(CalendarContract.Events.DESCRIPTION, description);
         } else {
             insert.putExtra(CalendarContract.Events.TITLE, event.title)
-                    .putExtra(CalendarContract.Events.DESCRIPTION, event.details(job.name))
+                    .putExtra(CalendarContract.Events.DESCRIPTION, event.details(this, job.name))
                     .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, event.beginMillis())
                     .putExtra(CalendarContract.EXTRA_EVENT_END_TIME, event.endMillis())
                     .putExtra(CalendarContract.EXTRA_EVENT_ALL_DAY, event.allDay);
@@ -271,16 +306,38 @@ public final class MainActivity extends Activity {
         try {
             startActivity(insert);
         } catch (ActivityNotFoundException noCalendarApp) {
-            Uri web = event != null ? event.webUri(job.name) : Uri.parse("https://calendar.google.com/calendar/render")
+            Uri web = event != null ? event.webUri(this, job.name) : Uri.parse("https://calendar.google.com/calendar/render")
                     .buildUpon().appendQueryParameter("action", "TEMPLATE")
                     .appendQueryParameter("text", job.name).build();
             try {
                 startActivity(new Intent(Intent.ACTION_VIEW, web));
             } catch (ActivityNotFoundException noBrowser) {
-                job.message = "На телефоне нет ни календаря, ни браузера.";
+                job.message = getString(R.string.no_calendar);
+                job.failed = true;
                 render();
             }
         }
+    }
+
+    private String currentLanguageName() {
+        int index = Arrays.asList(Language.CODES).indexOf(Language.code(this));
+        return index <= 0 ? getString(R.string.language_system) : Language.NAMES[index];
+    }
+
+    private void chooseLanguage() {
+        String[] names = Language.NAMES.clone();
+        names[0] = getString(R.string.language_system);
+        int checked = Math.max(0, Arrays.asList(Language.CODES).indexOf(Language.code(this)));
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.language)
+                .setSingleChoiceItems(names, checked, (dialog, which) -> {
+                    dialog.dismiss();
+                    if (which != checked) {
+                        Language.set(this, Language.CODES[which]);
+                        recreate(); // the retained job keeps the transcript across the restart
+                    }
+                })
+                .show();
     }
 
     private void chooseRecording() {
@@ -298,7 +355,7 @@ public final class MainActivity extends Activity {
             return;
         }
         Uri uri = data.getData();
-        String name = "Запись";
+        String name = getString(R.string.default_name);
         LocalDateTime recorded = LocalDateTime.now();
         try (Cursor cursor = getContentResolver().query(uri, new String[]{OpenableColumns.DISPLAY_NAME,
                 DocumentsContract.Document.COLUMN_LAST_MODIFIED}, null, null, null)) {
@@ -324,38 +381,44 @@ public final class MainActivity extends Activity {
         private String name = "";
         private String result = "";
         private List<Events.Event> events = new ArrayList<>();
+        private final Set<Events.Event> opened = new HashSet<>();
         private String message = "";
+        private boolean failed;
         private boolean cancelled;
         private boolean saving;
         private String id;
+        private Context appContext;
+        private LocalDateTime recorded;
 
-        void start(Context context, Uri uri, String filename, LocalDateTime recorded) {
+        void start(Context context, Uri uri, String filename, LocalDateTime when) {
+            appContext = context;
+            recorded = when;
             name = filename;
             id = UUID.randomUUID().toString();
             result = "";
             events = new ArrayList<>();
+            opened.clear();
             cancelled = false;
-            message = "Загружаю модель речи…";
+            failed = false;
+            message = Language.text(context, R.string.loading_model);
             worker = new Thread(() -> {
                 try {
-                    String text = Transcriber.transcribe(context, uri, time -> main.post(() -> {
+                    String text = Transcriber.transcribe(context, uri, (time, sofar) -> main.post(() -> {
                         if (!cancelled) {
-                            message = "Расшифровано до " + Transcriber.clock(time);
+                            result = sofar; // the text grows on screen while the rest is transcribed
+                            message = Language.text(context, R.string.transcribed_until, Transcriber.clock(time));
                             update();
                         }
                     }));
-                    List<Events.Event> found = Events.find(text, recorded);
-                    main.post(() -> {
-                        events = found;
-                        finish(text, text.isEmpty() ? "Речь не найдена." : "Готово.");
-                    });
+                    main.post(() -> finish(text, Language.text(context,
+                            text.isEmpty() ? R.string.no_speech : R.string.done), false));
                 } catch (InterruptedException error) {
-                    main.post(() -> finish("", "Расшифровка остановлена."));
+                    main.post(() -> finish(result, Language.text(context, R.string.cancelled), false));
                 } catch (Exception | LinkageError error) {
                     Log.w("ScreenScribe", "Transcription failed", error);
                     String detail = error instanceof java.io.IOException ? error.getMessage() : null;
-                    main.post(() -> finish("", detail == null
-                            ? "Не удалось расшифровать файл. Попробуйте другой аудио- или видеофайл." : detail));
+                    main.post(() -> finish(result,
+                            detail == null ? Language.text(context, R.string.failed) : detail, true));
                 }
             }, "screenscribe-transcription");
             worker.start();
@@ -363,41 +426,36 @@ public final class MainActivity extends Activity {
         }
 
         void publish(Context context) {
-            HistoryClient client;
-            try {
-                client = HistoryClient.load(context);
-            } catch (IllegalArgumentException missing) {
-                message = "Сначала подключитесь к серверу в разделе \"Общая история\".";
-                update();
-                return;
-            }
+            HistoryClient client = HistoryClient.load(context);
             saving = true;
-            message = "Сохраняю в историю…";
+            failed = false;
+            message = Language.text(context, R.string.saving);
             update();
             new Thread(() -> {
                 try {
                     JSONObject payload = new JSONObject().put("title", name).put("transcript", result);
                     client.request("/api/history/" + id, payload);
-                    main.post(() -> published("Сохранено в общую историю."));
+                    main.post(() -> published(Language.text(context, R.string.saved), false));
                 } catch (Exception error) {
-                    main.post(() -> published("Не удалось сохранить. " + error.getMessage()));
+                    main.post(() -> published(Language.text(context, R.string.save_failed, error.getMessage()), true));
                 }
             }, "screenscribe-share").start();
         }
 
-        private void published(String status) {
+        private void published(String status, boolean error) {
             saving = false;
+            failed = error;
             message = status;
             update();
         }
 
-        private void finish(String text, String finalMessage) {
+        /** Keeps whatever was transcribed, also after Stop or an error halfway through. */
+        private void finish(String text, String finalMessage, boolean error) {
             worker = null;
-            result = cancelled ? "" : text;
-            if (cancelled) {
-                events = new ArrayList<>();
-            }
-            message = cancelled ? "Расшифровка остановлена." : finalMessage;
+            result = text;
+            events = Events.find(text, recorded);
+            failed = error;
+            message = finalMessage;
             update();
         }
 

@@ -1,6 +1,5 @@
 package org.screenscribe.app;
 
-import android.app.Activity;
 import android.graphics.Typeface;
 import android.os.Bundle;
 import android.text.InputType;
@@ -14,7 +13,7 @@ import android.widget.TextView;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-public final class HistoryActivity extends Activity {
+public final class HistoryActivity extends Language.Screen {
     private Ui ui;
     private LinearLayout content;
     private EditText address;
@@ -22,23 +21,29 @@ public final class HistoryActivity extends Activity {
     private TextView status;
     private Button refresh;
     private HistoryClient client;
+    private Button change;
+    private boolean showingDetail;
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         ui = new Ui(this);
         LinearLayout page = ui.page();
-        page.addView(ui.headline("Общая история"));
-        page.addView(ui.text("Расшифровки с компьютера и телефона в одном месте. Записи и голоса остаются на устройствах.",
-                15, ui.muted));
-        address = ui.field("Адрес сервера, например https://…", false);
+        page.addView(ui.headline(getString(R.string.shared_history)));
+        page.addView(ui.text(getString(R.string.history_intro), 16, ui.muted));
+        address = ui.field(getString(R.string.server_hint), false);
         address.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         page.addView(address, ui.gap(-1, -2, 16));
-        password = ui.field("Пароль истории", true);
+        password = ui.field(getString(R.string.password_hint), true);
         page.addView(password, ui.gap(-1, -2, 8));
-        refresh = ui.filled("Подключиться и обновить");
+        refresh = ui.filled(getString(R.string.connect));
         refresh.setOnClickListener(view -> connect());
-        page.addView(refresh, ui.gap(-1, -2, 12));
+        change = ui.outlined(getString(R.string.change_server));
+        change.setOnClickListener(view -> showForm(true));
+        LinearLayout buttons = new LinearLayout(this);
+        buttons.addView(refresh, new LinearLayout.LayoutParams(0, -2, 1));
+        buttons.addView(change, ui.weight(8));
+        page.addView(buttons, ui.gap(-1, -2, 12));
         status = ui.text("", 14, ui.muted);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         page.addView(status, ui.gap(-1, -2, 8));
@@ -53,10 +58,29 @@ public final class HistoryActivity extends Activity {
         try {
             client = HistoryClient.load(this);
             address.setText(client.address());
+            showForm(false);
             list();
         } catch (IllegalArgumentException missing) {
-            status.setText("Введите адрес сервера и пароль. Сервер запускается на компьютере командой"
-                    + " \"screenscribe history\".");
+            showForm(true);
+            status.setText(R.string.history_setup);
+        }
+    }
+
+    /** Once connected, the address and password step aside for the list. */
+    private void showForm(boolean visible) {
+        int form = visible ? View.VISIBLE : View.GONE;
+        address.setVisibility(form);
+        password.setVisibility(form);
+        change.setVisibility(visible ? View.GONE : View.VISIBLE);
+        refresh.setText(visible ? R.string.connect : R.string.refresh);
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (showingDetail) {
+            list(); // Back from a transcript returns to the list, like the in-page button
+        } else {
+            super.onBackPressed();
         }
     }
 
@@ -66,6 +90,7 @@ public final class HistoryActivity extends Activity {
                 client = HistoryClient.configure(this, address.getText().toString(), password.getText().toString());
                 password.setText("");
             }
+            showForm(false);
             list();
         } catch (IllegalArgumentException error) {
             status.setText(error.getMessage());
@@ -73,11 +98,12 @@ public final class HistoryActivity extends Activity {
     }
 
     private void list() {
+        showingDetail = false;
         fetch("/api/history", res -> {
             JSONArray entries = new JSONArray(res);
             content.removeAllViews();
-            status.setText(entries.length() == 0 ? "Пока пусто. Сохраните расшифровку кнопкой \"В историю\"."
-                    : "Расшифровок: " + entries.length());
+            status.setText(entries.length() == 0 ? getString(R.string.history_empty)
+                    : getString(R.string.history_count, entries.length()));
             for (int i = 0; i < entries.length(); i++) {
                 JSONObject item = entries.getJSONObject(i);
                 String id = item.getString("id");
@@ -94,10 +120,11 @@ public final class HistoryActivity extends Activity {
 
     private void detail(String id) {
         fetch("/api/history/" + id, res -> {
+            showingDetail = true;
             JSONObject entry = new JSONObject(res);
             content.removeAllViews();
             status.setText("");
-            Button back = ui.tonal("Все расшифровки");
+            Button back = ui.tonal(getString(R.string.all_transcripts));
             back.setOnClickListener(v -> list());
             content.addView(back, ui.gap(-2, -2, 0));
             TextView title = ui.text(entry.getString("title"), 18, ui.ink);
@@ -120,7 +147,8 @@ public final class HistoryActivity extends Activity {
         HistoryClient selected = client;
         Ui.enable(refresh, false);
         content.removeAllViews();
-        status.setText("Загружаю…");
+        status.setText(R.string.loading);
+        status.setTextColor(ui.muted);
         new Thread(() -> {
             try {
                 String result = selected.request(path, null);
@@ -132,13 +160,14 @@ public final class HistoryActivity extends Activity {
                     try {
                         receive.receive(result);
                     } catch (Exception invalid) {
-                        status.setText("Сервер истории прислал непонятный ответ.");
+                        status.setText(R.string.history_invalid);
                     }
                 });
             } catch (Exception error) {
                 runOnUiThread(() -> {
                     if (!isDestroyed() && !isFinishing()) {
                         Ui.enable(refresh, true);
+                        status.setTextColor(ui.error);
                         status.setText(error.getMessage());
                     }
                 });

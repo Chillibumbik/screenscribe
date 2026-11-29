@@ -1,6 +1,5 @@
 package org.screenscribe.app;
 
-import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
@@ -13,7 +12,7 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
-public final class VoiceProfileActivity extends Activity {
+public final class VoiceProfileActivity extends Language.Screen {
     private static final int PICK_SAMPLE = 1;
     private Ui ui;
     private EditText name;
@@ -30,19 +29,17 @@ public final class VoiceProfileActivity extends Activity {
         }
         ui = new Ui(this);
         LinearLayout page = ui.page();
-        page.addView(ui.headline("Голоса"));
-        page.addView(ui.text("Запишите на диктофон 10-30 секунд своей речи в тишине и выберите файл."
-                + " Потом в расшифровках вместо номера появится ваше имя. Профиль хранится только на этом телефоне.",
-                15, ui.muted));
-        name = ui.field("Ваше имя", false);
+        page.addView(ui.headline(getString(R.string.voices)));
+        page.addView(ui.text(getString(R.string.voices_intro), 16, ui.muted));
+        name = ui.field(getString(R.string.your_name), false);
         page.addView(name, ui.gap(-1, -2, 16));
-        choose = ui.filled("Выбрать образец голоса");
+        choose = ui.filled(getString(R.string.choose_sample));
         choose.setOnClickListener(view -> pick());
         page.addView(choose, ui.gap(-1, -2, 12));
         status = ui.text("", 14, ui.muted);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         page.addView(status, ui.gap(-1, -2, 8));
-        page.addView(ui.label("Сохраненные голоса"), ui.gap(-1, -2, 20));
+        page.addView(ui.label(getString(R.string.saved_voices)), ui.gap(-1, -2, 20));
         profiles = new LinearLayout(this);
         profiles.setOrientation(LinearLayout.VERTICAL);
         ScrollView scroll = new ScrollView(this);
@@ -60,7 +57,7 @@ public final class VoiceProfileActivity extends Activity {
 
     private void pick() {
         try {
-            pendingName = VoiceProfiles.validName(name.getText().toString());
+            pendingName = VoiceProfiles.validName(this, name.getText().toString());
         } catch (IllegalArgumentException error) {
             status.setText(error.getMessage());
             return;
@@ -83,14 +80,14 @@ public final class VoiceProfileActivity extends Activity {
         String label = pendingName;
         Context context = getApplicationContext();
         Ui.enable(choose, false);
-        status.setText("Проверяю образец голоса…");
+        status.setText(R.string.checking_sample);
         new Thread(() -> {
             try {
                 VoiceProfiles.enroll(context, sample, label);
-                completed("Голос сохранен.");
+                completed(Language.text(context, R.string.voice_saved));
             } catch (Exception | LinkageError error) {
                 String message = error.getMessage();
-                completed(message == null ? "Не удалось создать профиль голоса." : message);
+                completed(message == null ? Language.text(context, R.string.voice_failed) : message);
             }
         }, "screenscribe-voice-enrollment").start();
     }
@@ -109,8 +106,7 @@ public final class VoiceProfileActivity extends Activity {
         profiles.removeAllViews();
         var names = VoiceProfiles.load(this).keySet().stream().sorted().toArray(String[]::new);
         if (names.length == 0) {
-            profiles.addView(ui.text("Пока ни одного. Добавьте свой голос, чтобы в расшифровке было видно, где говорите вы.",
-                    15, ui.muted), ui.gap(-1, -2, 8));
+            profiles.addView(ui.text(getString(R.string.no_voices), 15, ui.muted), ui.gap(-1, -2, 8));
         }
         for (String label : names) {
             LinearLayout row = new LinearLayout(this);
@@ -119,13 +115,17 @@ public final class VoiceProfileActivity extends Activity {
             row.setBackground(ui.shape(ui.surface, 12, ui.line));
             TextView text = ui.text(label, 16, ui.ink);
             row.addView(text, new LinearLayout.LayoutParams(0, -2, 1));
-            Button remove = ui.tonal("Удалить");
-            remove.setContentDescription("Удалить голос " + label);
-            remove.setOnClickListener(view -> {
-                VoiceProfiles.remove(this, label);
-                status.setText("Голос удален. Старые расшифровки не меняются.");
-                showProfiles();
-            });
+            Button remove = ui.tonal(getString(R.string.remove));
+            remove.setContentDescription(getString(R.string.remove_description, label));
+            remove.setOnClickListener(view -> new android.app.AlertDialog.Builder(this)
+                    .setMessage(getString(R.string.remove_confirm, label))
+                    .setPositiveButton(R.string.remove, (dialog, which) -> {
+                        VoiceProfiles.remove(this, label);
+                        status.setText(R.string.voice_removed);
+                        showProfiles();
+                    })
+                    .setNegativeButton(R.string.cancel_action, null)
+                    .show());
             row.addView(remove);
             profiles.addView(row, ui.gap(-1, -2, 8));
         }

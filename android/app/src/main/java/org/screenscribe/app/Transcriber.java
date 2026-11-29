@@ -13,15 +13,19 @@ import com.k2fsa.sherpa.onnx.OfflineTransducerModelConfig;
 import java.util.Arrays;
 import java.util.Locale;
 import java.util.Map;
-import java.util.function.LongConsumer;
 
 final class Transcriber implements AudioDecoder.Output {
+    /** Called after each chunk with the position reached and the transcript so far. */
+    interface Progress {
+        void update(long timeUs, String text);
+    }
+
     static final int RATE = 16_000;
     private static final int WINDOW = RATE / 5;
     private static final String MODEL = "gigaam/";
 
     private final OfflineRecognizer recognizer;
-    private final LongConsumer progress;
+    private final Progress progress;
     private final VoiceProfiles voices;
     private final Map<String, float[]> profiles;
     private final StringBuilder transcript = new StringBuilder();
@@ -30,7 +34,7 @@ final class Transcriber implements AudioDecoder.Output {
     private long processed;
     private int count;
 
-    private Transcriber(OfflineRecognizer recognizer, LongConsumer progress,
+    private Transcriber(OfflineRecognizer recognizer, Progress progress,
                         VoiceProfiles voices, Map<String, float[]> profiles) {
         this.recognizer = recognizer;
         this.progress = progress;
@@ -38,7 +42,7 @@ final class Transcriber implements AudioDecoder.Output {
         this.profiles = profiles;
     }
 
-    static String transcribe(Context context, Uri uri, LongConsumer progress) throws Exception {
+    static String transcribe(Context context, Uri uri, Progress progress) throws Exception {
         OfflineTransducerModelConfig transducer = new OfflineTransducerModelConfig();
         transducer.setEncoder(MODEL + "encoder.int8.onnx");
         transducer.setDecoder(MODEL + "decoder.onnx");
@@ -132,7 +136,7 @@ final class Transcriber implements AudioDecoder.Output {
             }
         }
         processed += length;
-        progress.accept(timestampUs(0));
+        progress.update(timestampUs(0), transcript.toString());
     }
 
     private void recognizeSpeech(float[] audio, int start, int end, String name) {

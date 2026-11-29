@@ -26,17 +26,17 @@ final class AudioDecoder {
                 String mime = format.getString(MediaFormat.KEY_MIME);
                 if (mime != null && mime.startsWith("audio/")) {
                     extractor.selectTrack(track);
-                    decodeTrack(extractor, mime, format, output);
+                    decodeTrack(context, extractor, mime, format, output);
                     return;
                 }
             }
-            throw new IOException("В этом файле нет звуковой дорожки.");
+            throw new IOException(Language.text(context, R.string.error_no_audio));
         } finally {
             extractor.release();
         }
     }
 
-    private static void decodeTrack(MediaExtractor extractor, String mime, MediaFormat format,
+    private static void decodeTrack(Context context, MediaExtractor extractor, String mime, MediaFormat format,
                                     Output output) throws Exception {
         MediaCodec codec = MediaCodec.createDecoderByType(mime);
         try {
@@ -70,7 +70,7 @@ final class AudioDecoder {
                 }
                 int slot = codec.dequeueOutputBuffer(info, 10_000);
                 if (slot == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
-                    pcm = new Pcm16k(codec.getOutputFormat(), output);
+                    pcm = new Pcm16k(context, codec.getOutputFormat(), output);
                     lastProgress = android.os.SystemClock.elapsedRealtime();
                 } else if (slot >= 0) {
                     try {
@@ -80,7 +80,7 @@ final class AudioDecoder {
                                 began = true;
                             }
                             if (pcm == null) {
-                                pcm = new Pcm16k(codec.getOutputFormat(slot), output);
+                                pcm = new Pcm16k(context, codec.getOutputFormat(slot), output);
                             }
                             ByteBuffer bytes = codec.getOutputBuffer(slot).order(ByteOrder.nativeOrder());
                             bytes.limit(info.offset + info.size).position(info.offset);
@@ -92,11 +92,11 @@ final class AudioDecoder {
                     }
                     lastProgress = android.os.SystemClock.elapsedRealtime();
                 } else if (android.os.SystemClock.elapsedRealtime() - lastProgress > 15_000) {
-                    throw new IOException("Декодер звука перестал отвечать.");
+                    throw new IOException(Language.text(context, R.string.error_decoder_stuck));
                 }
             }
             if (!began) {
-                throw new IOException("Звуковая дорожка пустая.");
+                throw new IOException(Language.text(context, R.string.error_empty_audio));
             }
         } finally {
             codec.release();
@@ -113,14 +113,14 @@ final class AudioDecoder {
         private long next;
         private float previous;
 
-        Pcm16k(MediaFormat format, Output output) throws IOException {
+        Pcm16k(Context context, MediaFormat format, Output output) throws IOException {
             this.output = output;
             inputRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE);
             channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT);
             encoding = format.containsKey(MediaFormat.KEY_PCM_ENCODING)
                     ? format.getInteger(MediaFormat.KEY_PCM_ENCODING) : AudioFormat.ENCODING_PCM_16BIT;
             if (inputRate <= 0 || channels <= 0) {
-                throw new IOException("Декодер вернул неверный формат звука.");
+                throw new IOException(Language.text(context, R.string.error_bad_format));
             }
             switch (encoding) {
                 case AudioFormat.ENCODING_PCM_8BIT: bytesPerSample = 1; break;
@@ -128,7 +128,7 @@ final class AudioDecoder {
                 case AudioFormat.ENCODING_PCM_24BIT_PACKED: bytesPerSample = 3; break;
                 case AudioFormat.ENCODING_PCM_FLOAT:
                 case AudioFormat.ENCODING_PCM_32BIT: bytesPerSample = 4; break;
-                default: throw new IOException("Этот формат звука не поддерживается.");
+                default: throw new IOException(Language.text(context, R.string.error_unsupported_format));
             }
         }
 
