@@ -11,7 +11,6 @@ import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.TemporalAdjusters;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -22,19 +21,15 @@ import java.util.regex.Pattern;
 /** Calendar events mentioned in Russian speech. Same rules as src/screenscribe/events.py. */
 final class Events {
     static final class Event {
-        final String clock;
         final String text;
-        final String context;
         String title;
         final LocalDateTime when;
         final boolean allDay;
         boolean checked; // the on-device model confirmed it was agreed
         int line;
 
-        Event(String clock, String text, String context, String title, LocalDateTime when, boolean allDay) {
-            this.clock = clock;
+        Event(String text, String title, LocalDateTime when, boolean allDay) {
             this.text = text;
-            this.context = context;
             this.title = title;
             this.when = when;
             this.allDay = allDay;
@@ -56,20 +51,16 @@ final class Events {
             return allDay ? day : day + ", " + when.format(DateTimeFormatter.ofPattern("HH:mm"));
         }
 
-        Uri webUri(Context context, String fileName) {
+        Uri webUri() {
             DateTimeFormatter stamp = DateTimeFormatter.ofPattern(allDay ? "yyyyMMdd" : "yyyyMMdd'T'HHmmss");
             LocalDateTime end = allDay ? when.plusDays(1) : when.plusHours(1);
             return Uri.parse("https://calendar.google.com/calendar/render").buildUpon()
                     .appendQueryParameter("action", "TEMPLATE")
                     .appendQueryParameter("text", title)
                     .appendQueryParameter("dates", when.format(stamp) + "/" + end.format(stamp))
-                    .appendQueryParameter("details", details(context, fileName))
                     .build();
         }
 
-        String details(Context context, String fileName) {
-            return fileName + ", " + clock + "\n\n" + this.context; // the talk around it, not just one sentence
-        }
     }
 
     // Android's ICU regex treats \w as Unicode already and rejects UNICODE_CHARACTER_CLASS.
@@ -110,6 +101,7 @@ final class Events {
     }
 
     static final String SYSTEM = "Ты разбираешь расшифровку рабочего разговора. Отвечай только JSON.";
+    private static final int MAX_EVENTS = 10;
     private static final int CONTEXT = 3; // lines on each side of a candidate that the model reads
     // Cancelled in the sentence itself or right after it; the 0.5B phone model misses this, so it is a rule.
     private static final Pattern CANCELLED = Pattern.compile(
@@ -128,10 +120,18 @@ final class Events {
      * one in context and keeps only what was agreed. Same steps as find() in events.py.
      */
     static List<Event> find(String transcript, LocalDateTime recorded, Asker ask) {
-        String[] lines = transcript.split("\n");
         List<Event> events = new ArrayList<>();
+        if (recorded == null) {
+            return events;
+        }
+        String[] lines = transcript.split("\n");
+        Set<String> seen = new HashSet<>();
         for (Event event : candidates(lines, recorded)) {
-            if (cancelled(lines, event.line, recorded)) {
+            if (cancelled(lines, event, recorded)) {
+                continue;
+            }
+            String key = event.when + "|" + event.allDay + "|" + event.title.toLowerCase(Locale.ROOT);
+            if (seen.contains(key)) {
                 continue;
             }
             if (ask != null) {
@@ -152,42 +152,50 @@ final class Events {
                     event.checked = true;
                 }
             }
-            boolean repeated = false;
-            for (Event other : events) {
-                repeated |= other.checked && other.when.equals(event.when);
-            }
-            if (!repeated) {
-                events.add(event); // the same meeting confirmed twice ("в 10?" "да, в 10") is one event
+            events.add(event);
+            seen.add(key);
+            if (events.size() == MAX_EVENTS) {
+                break;
             }
         }
-        // "В 10?" ... "давай лучше в 12": of two agreed times for one day said close together, the last one stands.
-        List<Event> kept = new ArrayList<>();
-        for (int i = 0; i < events.size(); i++) {
-            Event event = events.get(i);
-            boolean replaced = false;
-            for (int j = i + 1; j < events.size(); j++) {
-                Event later = events.get(j);
-                replaced |= event.checked && later.checked && later.when.toLocalDate().equals(event.when.toLocalDate())
-                        && later.line - event.line > 0 && later.line - event.line <= CONTEXT;
-            }
-            if (!replaced) {
-                kept.add(event);
-            }
-        }
-        return kept;
+        return events;
     }
 
-    /**
-     * "Отменяем" in the sentence or in the next replies, until a reply names a date or time of its
-     * own (then it is about another meeting). Same as cancelled() in events.py.
-     */
-    private static boolean cancelled(String[] lines, int index, LocalDateTime recorded) {
-        for (int i = index; i < Math.min(lines.length, index + 3); i++) {
-            String text = lines[i].replaceFirst("^\\[[\\d:]+\\]\\s*", "").toLowerCase(new Locale("ru"));
-            if (i > index && (date(text, recorded.toLocalDate()) != null || time(text) != null)) {
-                return false;
+    private static boolean cancelled(String[] lines, Event event, LocalDateTime recorded) {
+        for (int i = event.line; i < Math.min(lines.length, event.line + 3); i++) {
+            Matcher parts = LINE.matcher(lines[i]);
+            if (!parts.matches()) {
+                continue;
             }
-            if (CANCELLED.matcher(text).find()) {
+            String text = parts.group(2).toLowerCase(new Locale("ru"));
+            boolean cancel = CANCELLED.matcher(text).find();
+            if (i == event.line) {
+                if (cancel) {
+                    return true;
+                }
+                continue;
+            }
+            LocalDate day = date(text, recorded.toLocalDate());
+            int[] clock = time(text);
+            boolean named = mentionsMeeting(text);
+            if (cancel) {
+                String target = CANCELLED.matcher(text).replaceAll(" ");
+                boolean matchesTopic = !named || title(target).equalsIgnoreCase(event.title);
+                boolean matchesDay = day == null || day.equals(event.when.toLocalDate());
+                boolean matchesClock = clock == null || (!event.allDay && clock[0] == event.when.getHour()
+                        && clock[1] == event.when.getMinute());
+                return matchesTopic && matchesDay && matchesClock;
+            }
+            if (day != null || clock != null || named) {
+                break; // a new plan interrupts an unqualified cancellation
+            }
+        }
+        return false;
+    }
+
+    private static boolean mentionsMeeting(String lower) {
+        for (String stem : TRIGGERS) {
+            if (lower.contains(stem)) {
                 return true;
             }
         }
@@ -237,7 +245,6 @@ final class Events {
 
     private static List<Event> candidates(String[] lines, LocalDateTime recorded) {
         List<Event> events = new ArrayList<>();
-        Set<String> seen = new HashSet<>();
         for (int index = 0; index < lines.length; index++) {
             Matcher parts = LINE.matcher(lines[index]);
             if (!parts.matches()) {
@@ -247,35 +254,25 @@ final class Events {
             String lower = text.toLowerCase(new Locale("ru"));
             LocalDate day = date(lower, recorded.toLocalDate());
             int[] time = time(lower);
-            boolean trigger = false;
-            for (String stem : TRIGGERS) {
-                trigger |= lower.contains(stem);
-            }
+            boolean trigger = mentionsMeeting(lower);
             if (!((day != null && (time != null || trigger)) || (time != null && trigger))
                     || PAST.matcher(lower).find()) { // "вчера на созвоне в 11" is history, not a plan
                 continue;
             }
             LocalDate on = day != null ? day : recorded.toLocalDate();
             LocalDateTime when = time != null ? on.atTime(time[0], time[1]) : on.atStartOfDay();
-            String around = String.join("\n", Arrays.copyOfRange(lines, Math.max(0, index - 1),
-                    Math.min(lines.length, index + 2)));
+
             String name = title(text);
-            for (int back = index - 1; name.equals(text.length() <= 60 ? text : text.substring(0, 60))
-                    && back >= Math.max(0, index - 3); back--) { // "Ок, тогда завтра в 12:00": kind said before
+            for (int back = index - 1; !trigger && back >= Math.max(0, index - CONTEXT); back--) {
                 Matcher previous = LINE.matcher(lines[back]);
-                String earlier = previous.matches() ? title(previous.group(2).trim()) : "";
-                for (String[] candidate : KINDS) {
-                    if (earlier.startsWith(candidate[1])) {
-                        name = candidate[1];
-                        break;
-                    }
+                if (previous.matches() && mentionsMeeting(previous.group(2).toLowerCase(new Locale("ru")))) {
+                    name = title(previous.group(2));
+                    break;
                 }
             }
-            Event event = new Event(parts.group(1), text, around, name, when, time == null);
+            Event event = new Event(text, name, when, time == null);
             event.line = index;
-            if (seen.add(when + "|" + event.title) && events.size() < 10) {
-                events.add(event);
-            }
+            events.add(event);
         }
         return events;
     }

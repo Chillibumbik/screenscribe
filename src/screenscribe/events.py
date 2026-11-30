@@ -108,7 +108,7 @@ def context(segments: list[dict], index: int, around: int = 1) -> str:
 
 def candidates(segments: list[dict], recorded: datetime) -> list[dict]:
     """Sentences that name a date or time together with a meeting word; the date math is done here."""
-    events, seen = [], set()
+    events = []
     for index, segment in enumerate(segments):
         text = segment["text"].lower()
         day, clock = find_date(text, recorded.date()), find_time(text)
@@ -119,37 +119,48 @@ def candidates(segments: list[dict], recorded: datetime) -> list[dict]:
         when = datetime.combine(day, datetime.min.time()).replace(hour=clock[0], minute=clock[1]) if clock else None
         name = title(segment["text"])
         if kind_of(segment["text"]) is None:  # "Ок, тогда завтра в 12:00": the kind was said just before
-            name = next((kind_of(segments[back]["text"]) for back in range(index - 1, max(-1, index - CONTEXT - 1), -1)
+            name = next((title(segments[back]["text"]) for back in range(index - 1, max(-1, index - CONTEXT - 1), -1)
                          if kind_of(segments[back]["text"])), name)
         event = {"index": index, "start": segment["start"], "text": segment["text"], "title": name,
                  "context": context(segments, index),
                  "when": when.strftime("%Y-%m-%dT%H:%M") if when else day.isoformat(), "all_day": clock is None,
                  "checked": False}
-        if (event["when"], event["title"]) not in seen:
-            seen.add((event["when"], event["title"]))
-            events.append(event)
-    return events[:MAX_EVENTS]
+        events.append(event)
+    return events
 
 
-def cancelled(segments: list[dict], index: int, recorded: datetime) -> bool:
-    """"Отменяем" in the sentence or in the next replies, until a reply names a date or time of its own
-    (then it is about another meeting)."""
+def cancelled(segments: list[dict], event: dict, recorded: datetime) -> bool:
+    index = event["index"]
     for number in range(index, min(len(segments), index + 3)):
         text = segments[number]["text"].lower()
-        if number > index and (find_date(text, recorded.date()) or find_time(text)):
-            return False
-        if re.search(CANCELLED, text):
-            return True
+        cancel = re.search(CANCELLED, text)
+        if number == index:
+            if cancel:
+                return True
+            continue
+
+        day, clock = find_date(text, recorded.date()), find_time(text)
+        named = kind_of(text) is not None
+        if cancel:
+            target = re.sub(CANCELLED, " ", text)
+            matches_topic = not named or title(target).casefold() == event["title"].casefold()
+            matches_day = day is None or day.isoformat() == event["when"][:10]
+            matches_clock = clock is None or f"{clock[0]:02d}:{clock[1]:02d}" == event["when"][11:]
+            return matches_topic and matches_day and matches_clock
+        if day or clock or named:
+            break  # a new plan interrupts an unqualified cancellation
     return False
 
 
 def find(segments: list[dict], recorded: datetime, ask=None) -> list[dict]:
-    """Events agreed in the talk. Rules find candidates; `ask` (a local language model, see llm.py),
-    when given, reads each one in context and keeps only what was actually agreed."""
-    events = []
+    """Use the model's explicit status and deduplicate confirmations of the same plan."""
+    events, seen = [], set()
     for event in candidates(segments, recorded):
+        if cancelled(segments, event, recorded):
+            continue
         index = event.pop("index")
-        if cancelled(segments, index, recorded):
+        key = (event["when"], event["title"].casefold())
+        if key in seen:
             continue
         if ask is not None:
             try:
@@ -158,20 +169,15 @@ def find(segments: list[dict], recorded: datetime, ask=None) -> list[dict]:
                 answer = None
             if answer is not None:
                 if answer.get("status") != "agreed":
-                    continue  # moved, cancelled, or not a plan at all
+                    continue
                 name = " ".join(str(answer.get("title", "")).split())[:60]
                 good = name and grounded(name, event["text"]) and not re.search(DATED, name, re.IGNORECASE)
                 event.update(title=name if good else event["title"], checked=True)
-        event["index"] = index
-        if not any(other["checked"] and other["when"] == event["when"] for other in events):
-            events.append(event)  # the same meeting confirmed twice ("в 10?" "да, в 10") is one event
-    # "В 10?" ... "давай лучше в 12": of two agreed times for one day said close together, the last one stands.
-    kept = [event for number, event in enumerate(events)
-            if not any(later["checked"] and event["checked"] and later["when"][:10] == event["when"][:10]
-                       and 0 < later["index"] - event["index"] <= CONTEXT for later in events[number + 1:])]
-    for event in kept:
-        del event["index"]
-    return kept
+        events.append(event)
+        seen.add(key)
+        if len(events) == MAX_EVENTS:
+            break
+    return events
 
 
 DAYS = "понедельник вторник среда четверг пятница суббота воскресенье".split()
@@ -205,7 +211,7 @@ def prompt(segments: list[dict], index: int, event: dict, recorded: datetime) ->
             + 'Ответ в формате {"status": "...", "title": "..."}')
 
 
-def google_url(event: dict, file_name: str) -> str:
+def google_url(event: dict) -> str:
     """Link that opens Google Calendar with the event filled in (1 hour, or the whole day)."""
     if event["all_day"]:
         day = date.fromisoformat(event["when"])
@@ -213,8 +219,5 @@ def google_url(event: dict, file_name: str) -> str:
     else:
         start = datetime.fromisoformat(event["when"])
         dates = f"{start:%Y%m%dT%H%M%S}/{start + timedelta(hours=1):%Y%m%dT%H%M%S}"
-    seconds = int(event["start"])
-    details = f"{file_name}, {seconds // 60:02}:{seconds % 60:02}\n\n{event.get('context') or event['text']}"
-    query = urlencode({"action": "TEMPLATE", "text": event["title"], "dates": dates, "details": details},
-                      safe="/")
+    query = urlencode({"action": "TEMPLATE", "text": event["title"], "dates": dates}, safe="/")
     return "https://calendar.google.com/calendar/render?" + query

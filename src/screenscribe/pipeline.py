@@ -1,6 +1,7 @@
 """The whole job for one recording: speech, speakers, screen text, merged outputs."""
 
 import os
+from datetime import datetime
 from pathlib import Path
 
 from . import timeline
@@ -13,7 +14,7 @@ def default_threads() -> int:
 
 
 def process(source, out_dir=None, threads: int = 0, screen: bool = True,
-            progress=lambda message: None) -> dict[str, Path]:
+            progress=lambda message: None, *, recorded: datetime | None = None) -> dict[str, Path]:
     """Transcribe `source` and write <name>.md/.html/.json into `out_dir` (default: next to it)."""
     from .screen import read_screens  # heavy imports: keep `--help` and the web page fast
     from .speech import transcribe
@@ -31,8 +32,8 @@ def process(source, out_dir=None, threads: int = 0, screen: bool = True,
     from . import llm
 
     ask = None
-    if llm.available():  # the `llm` extra is installed: let the model check each meeting in context
+    if recorded is not None and llm.available():  # the `llm` extra is installed: let the model check each meeting in context
         progress("Checking meetings and deadlines")
         ask = llm.asker(threads)
     progress("Writing the transcript")
-    return timeline.write(out_dir / source.stem, source, segments, screens, length, ask=ask)
+    return timeline.write(out_dir / source.stem, source, segments, screens, length, recorded=recorded, ask=ask)

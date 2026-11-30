@@ -17,10 +17,10 @@ def _pulse(*args: str) -> str:
 def record_call(root: Path, platform: str, mic: str | None, playback: str | None):
     if not shutil.which("ffmpeg") or not shutil.which("pactl"):
         raise RuntimeError("Desktop recording needs FFmpeg and pactl with PulseAudio or PipeWire.")
-    if mic is None:
+    sources = {row.split()[1] for row in _pulse("list", "short", "sources").splitlines()}
+    if mic is None or mic == "default":
         mic = _pulse("get-default-source")
         if mic.endswith(".monitor"):
-            sources = (row.split()[1] for row in _pulse("list", "short", "sources").splitlines())
             inputs = [name for name in sources if not name.endswith(".monitor")]
             if len(inputs) == 1:
                 mic = inputs[0]
@@ -29,6 +29,10 @@ def record_call(root: Path, platform: str, mic: str | None, playback: str | None
         playback = sink + ".monitor"
     if not mic or not playback or mic == playback or mic.endswith(".monitor"):
         raise RuntimeError("Choose a microphone and a separate playback monitor with --mic and --playback.")
+
+    for flag, source in (("--mic", mic), ("--playback", playback)):
+        if source not in sources:
+            raise RuntimeError(f"Unknown audio source for {flag}: {source}. Run pactl list short sources.")
 
     now = datetime.now().strftime("%Y-%m-%d %H-%M-%S")
     root.mkdir(parents=True, exist_ok=True)

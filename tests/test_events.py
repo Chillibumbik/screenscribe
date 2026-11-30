@@ -1,6 +1,8 @@
 from datetime import datetime
+import json
+from urllib.parse import parse_qs, urlsplit
 
-from screenscribe import events
+from screenscribe import events, timeline
 
 RECORDED = datetime(2026, 11, 29, 12, 0)  # a Sunday
 
@@ -19,9 +21,8 @@ def test_rules():
 
 def test_google_url():
     event = events.find([{"start": 65, "end": 70, "speaker": 1, "text": "Встреча завтра в 10:30"}], RECORDED)[0]
-    url = events.google_url(event, "a.wav")
-    assert "action=TEMPLATE" in url and "dates=20261130T103000%2F20261130T113000" in url or "dates=20261130T103000/20261130T113000" in url
-    assert "01%3A05" in url
+    query = parse_qs(urlsplit(events.google_url(event)).query)
+    assert query == {"action": ["TEMPLATE"], "text": ["Встреча"], "dates": ["20261130T103000/20261130T113000"]}
 
 
 def test_day_of_month_is_not_a_time():
@@ -77,3 +78,39 @@ def test_cancelling_another_meeting_keeps_this_one():
                              "А встречу с заказчиком в четверг в 15:00 отменяем.", "Да, отменяем."), RECORDED)
     assert "2026-11-30T12:00" in [event["when"] for event in found]
     assert "2026-12-03T15:00" not in [event["when"] for event in found]
+
+
+def test_distinct_agreed_meetings_keep_their_times():
+    def agreed(_prompt):
+        return {"status": "agreed", "title": ""}
+
+    for second in ("10:00", "15:00"):
+        segments = call("Демо по оплате завтра в 10:00.", f"Ревью макета завтра в {second}.")
+        found = events.find(segments, RECORDED, agreed)
+        assert [(event["title"], event["when"]) for event in found] == [
+            ("Демо по оплате", "2026-11-30T10:00"), ("Ревью: макета", f"2026-11-30T{second}")
+        ]
+
+
+def test_cancellation_only_suppresses_the_matching_meeting():
+    demo = "Демо по оплате завтра в 10:00."
+    assert events.find(call(demo, "А ревью макета отменяем."), RECORDED)
+    assert events.find(call(demo, "Демо по рекламе отменяем."), RECORDED)
+    assert events.find(call(demo, "Демо по оплате завтра в 10:00 отменяем."), RECORDED) == []
+    assert events.find(call(demo, "Да, отменяем."), RECORDED) == []
+
+
+def test_import_date_is_explicit_and_surrounding_text_stays_local(tmp_path):
+    source = tmp_path / "private file.wav"
+    source.touch()
+    segments = call("Приватная фраза.", "Демо по оплате завтра в 10:00.")
+    target = tmp_path / "report"
+    paths = timeline.write(target, source, segments, [], 10)
+    assert json.loads(paths["json"].read_text())["events"] == []
+
+    paths = timeline.write(target, source, segments, [], 10, recorded=RECORDED)
+    event, = json.loads(paths["json"].read_text())["events"]
+    assert event["when"] == "2026-11-30T10:00"
+    assert parse_qs(urlsplit(event["url"]).query) == {
+        "action": ["TEMPLATE"], "text": ["Демо по оплате"], "dates": ["20261130T100000/20261130T110000"]
+    }

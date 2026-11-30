@@ -1,6 +1,7 @@
 package org.screenscribe.app;
 
 import android.app.AlertDialog;
+import android.app.DatePickerDialog;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ClipboardManager;
@@ -13,7 +14,6 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.CalendarContract;
-import android.provider.DocumentsContract;
 import android.provider.OpenableColumns;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
@@ -33,9 +33,8 @@ import android.widget.Toast;
 
 import org.json.JSONObject;
 
-import java.time.Instant;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -51,8 +50,6 @@ import java.util.regex.Pattern;
 public final class MainActivity extends Language.Screen {
     private static final int PICK_RECORDING = 1;
     private static final Pattern LINE = Pattern.compile("^(\\[[\\d:]+\\]) (?:([^\\d:\\[\\]][^:\\[\\]]{0,39}): )?(.*)$");
-    // An Intent extra travels through Binder, which fails on very large payloads.
-    private static final int MAX_DESCRIPTION = 4000;
 
     private Ui ui;
     private Job job;
@@ -254,6 +251,10 @@ public final class MainActivity extends Language.Screen {
             return;
         }
         suggestions.setVisibility(View.VISIBLE);
+        Button date = ui.outlined(job.recorded == null ? getString(R.string.choose_recording_date)
+                : getString(R.string.recording_date, job.recorded.toLocalDate()));
+        date.setOnClickListener(v -> chooseRecordingDate());
+        suggestions.addView(date, ui.gap(-1, -2, 8));
         if (!job.events.isEmpty()) {
             TextView heading = ui.label(getString(R.string.events_heading));
             heading.setTextColor(ui.accent);
@@ -286,7 +287,7 @@ public final class MainActivity extends Language.Screen {
         Button other = ui.outlined(getString(job.events.isEmpty() ? R.string.create_event : R.string.another_event));
         other.setOnClickListener(v -> addEvent(null));
         suggestions.addView(other, ui.gap(-1, -2, 8));
-        if (!job.modelChecked) {
+        if (job.recorded != null && !job.modelChecked) {
             boolean ready = EventModel.ready(this);
             Button model = ui.tonal(getString(ready ? R.string.model_check : R.string.model_download));
             model.setOnClickListener(v -> {
@@ -305,14 +306,8 @@ public final class MainActivity extends Language.Screen {
     /** Opens the phone's calendar with the event filled in; without one, Google Calendar on the web. */
     private void addEvent(Events.Event event) {
         Intent insert = new Intent(Intent.ACTION_INSERT).setData(CalendarContract.Events.CONTENT_URI);
-        if (event == null) {
-            String description = job.result.length() > MAX_DESCRIPTION
-                    ? job.result.substring(0, MAX_DESCRIPTION) + "…" : job.result;
-            insert.putExtra(CalendarContract.Events.TITLE, job.name.replaceFirst("\\.[^.]+$", ""))
-                    .putExtra(CalendarContract.Events.DESCRIPTION, description);
-        } else {
+        if (event != null) {
             insert.putExtra(CalendarContract.Events.TITLE, event.title)
-                    .putExtra(CalendarContract.Events.DESCRIPTION, event.details(this, job.name))
                     .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, event.beginMillis())
                     .putExtra(CalendarContract.EXTRA_EVENT_END_TIME, event.endMillis())
                     .putExtra(CalendarContract.EXTRA_EVENT_ALL_DAY, event.allDay);
@@ -320,9 +315,8 @@ public final class MainActivity extends Language.Screen {
         try {
             startActivity(insert);
         } catch (ActivityNotFoundException noCalendarApp) {
-            Uri web = event != null ? event.webUri(this, job.name) : Uri.parse("https://calendar.google.com/calendar/render")
-                    .buildUpon().appendQueryParameter("action", "TEMPLATE")
-                    .appendQueryParameter("text", job.name).build();
+            Uri web = event != null ? event.webUri() : Uri.parse("https://calendar.google.com/calendar/render")
+                    .buildUpon().appendQueryParameter("action", "TEMPLATE").build();
             try {
                 startActivity(new Intent(Intent.ACTION_VIEW, web));
             } catch (ActivityNotFoundException noBrowser) {
@@ -331,6 +325,17 @@ public final class MainActivity extends Language.Screen {
                 render();
             }
         }
+    }
+
+    private void chooseRecordingDate() {
+        LocalDate initial = job.recorded == null ? LocalDate.now() : job.recorded.toLocalDate();
+        DatePickerDialog dialog = new DatePickerDialog(this, (view, year, month, day) -> {
+            job.recorded = LocalDate.of(year, month + 1, day).atStartOfDay();
+            job.opened.clear();
+            job.recheck(getApplicationContext());
+        }, initial.getYear(), initial.getMonthValue() - 1, initial.getDayOfMonth());
+        dialog.setTitle(R.string.choose_recording_date);
+        dialog.show();
     }
 
     private String currentLanguageName() {
@@ -370,22 +375,16 @@ public final class MainActivity extends Language.Screen {
         }
         Uri uri = data.getData();
         String name = getString(R.string.default_name);
-        LocalDateTime recorded = LocalDateTime.now();
-        try (Cursor cursor = getContentResolver().query(uri, new String[]{OpenableColumns.DISPLAY_NAME,
-                DocumentsContract.Document.COLUMN_LAST_MODIFIED}, null, null, null)) {
-            if (cursor != null && cursor.moveToFirst()) {
-                if (!cursor.isNull(0)) {
-                    name = cursor.getString(0);
-                }
-                if (!cursor.isNull(1) && cursor.getLong(1) > 0) {
-                    // "Tomorrow" in a recording means the day after it was made, not after today.
-                    recorded = LocalDateTime.ofInstant(Instant.ofEpochMilli(cursor.getLong(1)), ZoneId.systemDefault());
-                }
+        try (Cursor cursor = getContentResolver().query(uri, new String[]{OpenableColumns.DISPLAY_NAME},
+                null, null, null)) {
+            if (cursor != null && cursor.moveToFirst() && !cursor.isNull(0)) {
+                name = cursor.getString(0);
             }
         } catch (RuntimeException ignored) {
             // Some document providers omit metadata. The URI is still usable.
         }
-        job.start(getApplicationContext(), uri, name, recorded);
+        job.start(getApplicationContext(), uri, name);
+
     }
 
     private static final class Job {
@@ -405,9 +404,9 @@ public final class MainActivity extends Language.Screen {
         private LocalDateTime recorded;
         private volatile boolean modelChecked;
 
-        void start(Context context, Uri uri, String filename, LocalDateTime when) {
+        void start(Context context, Uri uri, String filename) {
             appContext = context;
-            recorded = when;
+            recorded = null;
             name = filename;
             id = UUID.randomUUID().toString();
             result = "";
@@ -471,7 +470,7 @@ public final class MainActivity extends Language.Screen {
          */
         private List<Events.Event> check(Context context, String text) {
             modelChecked = false;
-            if (text.isEmpty() || !EventModel.ready(context)) {
+            if (recorded == null || text.isEmpty() || !EventModel.ready(context)) {
                 return Events.find(text, recorded);
             }
             main.post(() -> {
@@ -494,8 +493,9 @@ public final class MainActivity extends Language.Screen {
             failed = false;
             worker = new Thread(() -> {
                 List<Events.Event> found = check(context, text);
-                main.post(() -> finish(text, Language.text(context, modelChecked
-                        ? R.string.model_checked : R.string.model_failed), false, found));
+                int messageId = modelChecked ? R.string.model_checked
+                        : EventModel.ready(context) ? R.string.model_failed : R.string.recording_date_set;
+                main.post(() -> finish(text, Language.text(context, messageId), false, found));
             }, "screenscribe-meetings");
             worker.start();
             update();

@@ -93,4 +93,7 @@
     <string name="model_failed">The on-device model did not start; meetings were found by rules.</string>
     <string name="speaker">Speaker %d</string>
     <string name="speaker_unknown">Speaker ?</string>
+    <string name="choose_recording_date">Choose recording date for calendar suggestions</string>
+    <string name="recording_date">Recording date %1$s</string>
+    <string name="recording_date_set">Recording date saved.</string>
 </resources>

@@ -15,6 +15,7 @@ import threading
 import time
 import traceback
 import webbrowser
+from datetime import date, datetime, time as day_time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
 from pathlib import Path
@@ -36,9 +37,9 @@ def serve(root: Path, port: int, open_browser: bool) -> None:
         from .pipeline import process
 
         while True:
-            job, screen = pending.get()
+            job, screen, recorded = pending.get()
             try:
-                process(source_of(root / job), screen=screen,
+                process(source_of(root / job), screen=screen, recorded=recorded,
                         progress=lambda message: status.__setitem__(job, message))
                 del status[job]
             except Exception as error:  # keep serving; show the reason on the page
@@ -174,9 +175,14 @@ def serve(root: Path, port: int, open_browser: bool) -> None:
                         length -= len(chunk)
                 self.reply(200, b"{}")
             elif len(parts) == 3 and parts[0] == "jobs" and self.folder(parts[1]) and parts[2] == "start":
+                try:
+                    value = query.get("recorded", [""])[0]
+                    recorded = datetime.combine(date.fromisoformat(value), day_time.min) if value else None
+                except ValueError:
+                    return self.reply(400, b'{"error": "Invalid recording date."}')
                 if parts[1] not in status or status[parts[1]].startswith("error"):
                     status[parts[1]] = "queued"
-                    pending.put((parts[1], query.get("screen", ["1"])[0] != "0"))  # screen=0: speech only
+                    pending.put((parts[1], query.get("screen", ["1"])[0] != "0", recorded))
                 self.reply(200, b"{}")
             else:
                 self.rfile.read(length)

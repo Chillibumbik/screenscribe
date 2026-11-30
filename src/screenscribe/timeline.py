@@ -180,9 +180,9 @@ def write(stem: Path, source: Path, segments: list[dict], screens: list[dict], d
           recorded: datetime | None = None, ask=None) -> dict[str, Path]:
     """Write <stem>.md, <stem>.html and <stem>.json; return their paths by extension."""
     chapters = build(segments, screens)
-    events = calendar.find(segments, recorded or datetime.fromtimestamp(source.stat().st_mtime), ask)
+    events = calendar.find(segments, recorded, ask) if recorded is not None else []
     for event in events:
-        event["url"] = calendar.google_url(event, source.name)
+        event["url"] = calendar.google_url(event)
     raw = {"file": source.name, "duration": duration, "segments": segments,
            "screens": [{name: value for name, value in screen.items() if name != "image"} for screen in screens],
            "events": events}

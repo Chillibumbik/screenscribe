@@ -93,4 +93,7 @@
     <string name="model_failed">Локальная модель не запустилась, встречи найдены по правилам.</string>
     <string name="speaker">Спикер %d</string>
     <string name="speaker_unknown">Спикер ?</string>
+    <string name="choose_recording_date">Выбрать дату записи для подсказок календаря</string>
+    <string name="recording_date">Дата записи %1$s</string>
+    <string name="recording_date_set">Дата записи сохранена.</string>
 </resources>

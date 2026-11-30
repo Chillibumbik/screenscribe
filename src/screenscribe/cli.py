@@ -2,6 +2,7 @@
 
 import argparse
 import sys
+from datetime import date, datetime, time
 from pathlib import Path
 
 
@@ -49,13 +50,14 @@ def main() -> None:
             from .record import record_call
 
             try:
+                began = datetime.now()
                 recording = record_call(args.dir, args.platform, args.mic, args.playback)
             except (RuntimeError, OSError) as error:
                 parser.error(str(error))
             print(f"Recording saved at {recording}", file=sys.stderr)
             from .pipeline import process
 
-            for path in process(recording, screen=False, progress=lambda msg: print(msg, file=sys.stderr)).values():
+            for path in process(recording, screen=False, progress=lambda msg: print(msg, file=sys.stderr), recorded=began).values():
                 print(path)
         return
 
@@ -78,7 +80,10 @@ def main() -> None:
     parser.add_argument("-o", "--out", type=Path, help="output directory (default: next to each file)")
     parser.add_argument("--threads", type=int, default=0, help="CPU threads (default: half of the cores, at most 4)")
     parser.add_argument("--no-screen", action="store_true", help="skip on-screen text (speech only, faster)")
+    parser.add_argument("--recorded-date", type=date.fromisoformat, metavar="YYYY-MM-DD",
+                        help="actual recording date for calendar suggestions")
     args = parser.parse_args()
+    recorded = datetime.combine(args.recorded_date, time.min) if args.recorded_date else None
     from .pipeline import process
 
     for file in args.files:
@@ -86,6 +91,6 @@ def main() -> None:
             sys.exit(f"screenscribe: no such file: {file}")
         print(f"== {file}", file=sys.stderr)
         paths = process(file, args.out, args.threads, not args.no_screen,
-                        lambda message: print(f"   {message}", file=sys.stderr))
+                        lambda message: print(f"   {message}", file=sys.stderr), recorded=recorded)
         for path in paths.values():
             print(path)
