@@ -1,6 +1,7 @@
 """Command line: `screenscribe FILE...` transcribes, `screenscribe serve` opens the local web page."""
 
 import argparse
+import signal
 import sys
 from datetime import date, datetime, time
 from pathlib import Path
@@ -69,6 +70,10 @@ def main() -> None:
         args = parser.parse_args(sys.argv[2:])
         from .server import serve
 
+        def stop_server(_signal, _frame):
+            raise KeyboardInterrupt
+
+        signal.signal(signal.SIGTERM, stop_server)
         serve(args.dir, args.port, not args.no_browser)
         return
 

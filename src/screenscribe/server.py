@@ -10,11 +10,14 @@ import json
 import mimetypes
 import queue
 import re
+import subprocess
+import sys
 import tempfile
 import threading
 import time
 import traceback
 import webbrowser
+from dataclasses import dataclass
 from datetime import date, datetime, time as day_time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
@@ -22,29 +25,96 @@ from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
 OUTPUTS = (".md", ".html", ".json")
+
+
+@dataclass
+class Analysis:
+    process: subprocess.Popen | None = None
+    stopped: bool = False
+
 SAFE = re.compile(r"[\w][\w.\- ]*")  # one path segment: no slashes, no leading dot
 
 
 def serve(root: Path, port: int, open_browser: bool) -> None:
     root.mkdir(parents=True, exist_ok=True)
     pending: queue.Queue = queue.Queue()
-    status: dict[str, str] = {}  # job id -> "queued" | progress message | "error: ..."
+    status: dict[str, str] = {}
+    active: dict[str, Analysis] = {}
+    lock = threading.Lock()
 
     def source_of(folder: Path) -> Path | None:
         return next((p for p in sorted(folder.iterdir()) if p.is_file() and p.suffix not in OUTPUTS), None)
 
-    def work() -> None:
-        from .pipeline import process
+    def stop(job: str) -> None:
+        # The caller holds lock; an old queue entry cannot cancel a later retry.
+        analysis = active.get(job)
+        if analysis is None or analysis.stopped:
+            return
+        analysis.stopped = True
+        if analysis.process is None:
+            del active[job]
+            status[job] = "Analysis stopped"
+        else:
+            status[job] = "Stopping analysis…"
+            analysis.process.terminate()
 
-        while True:
-            job, screen, recorded = pending.get()
+    def work() -> None:
+        while (item := pending.get()) is not None:
+            job, screen, recorded, analysis = item
+            folder = root / job
             try:
-                process(source_of(root / job), screen=screen, recorded=recorded,
-                        progress=lambda message: status.__setitem__(job, message))
-                del status[job]
-            except Exception as error:  # keep serving; show the reason on the page
+                with tempfile.TemporaryDirectory(prefix=".analysis-", dir=folder) as staging:
+                    with lock:
+                        if active.get(job) is not analysis:
+                            continue
+                        source = source_of(folder)
+                        if source is None:
+                            raise FileNotFoundError("The recording is missing.")
+                        child = subprocess.Popen(
+                            [sys.executable, "-m", "screenscribe.pipeline", str(source), staging,
+                             "1" if screen else "0", recorded.isoformat() if recorded else ""],
+                            stdout=subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
+                        )
+                        analysis.process = child
+                        status[job] = "Loading audio"
+
+                    error = ""
+                    with child:
+                        for line in child.stdout:
+                            try:
+                                update = json.loads(line)
+                            except ValueError:
+                                continue
+                            if not isinstance(update, dict):
+                                continue
+                            if message := update.get("progress"):
+                                with lock:
+                                    if not analysis.stopped:
+                                        status[job] = message
+                            if message := update.get("error"):
+                                error = message
+                        result = child.wait()
+
+                    with lock:
+                        if analysis.stopped:
+                            status[job] = "Analysis stopped"
+                        elif result:
+                            status[job] = f"error: {error or f'Analysis exited with code {result}'}"
+                        else:
+                            # Publish only a complete result. The JSON is written last for shared history.
+                            files = [Path(staging) / (source.stem + suffix) for suffix in OUTPUTS]
+                            if not all(path.is_file() for path in files):
+                                raise RuntimeError("The analysis did not produce all output files.")
+                            for path in files:
+                                path.replace(folder / path.name)
+                            status.pop(job, None)
+                        del active[job]
+            except Exception as error:
                 traceback.print_exc()
-                status[job] = f"error: {error}"
+                with lock:
+                    if active.get(job) is analysis:
+                        status[job] = "Analysis stopped" if analysis.stopped else f"error: {error}"
+                        del active[job]
 
     def jobs() -> list[dict]:
         found = []
@@ -53,9 +123,16 @@ def serve(root: Path, port: int, open_browser: bool) -> None:
             if not source:
                 continue
             done = folder / (source.stem + ".html")
-            message = status.get(folder.name, "")
-            state = ("error" if message.startswith("error") else "working" if message
-                     else "done" if done.exists() else "idle")
+            with lock:
+                message = status.get(folder.name, "")
+            state = {
+                "queued": "queued",
+                "Stopping analysis…": "stopping",
+                "Analysis stopped": "stopped",
+            }.get(message)
+            if state is None:
+                state = ("error" if message.startswith("error") else "working" if message
+                         else "done" if done.exists() else "idle")
             found.append({"id": folder.name, "name": source.name, "state": state, "message": message})
         return found
 
@@ -180,9 +257,18 @@ def serve(root: Path, port: int, open_browser: bool) -> None:
                     recorded = datetime.combine(date.fromisoformat(value), day_time.min) if value else None
                 except ValueError:
                     return self.reply(400, b'{"error": "Invalid recording date."}')
-                if parts[1] not in status or status[parts[1]].startswith("error"):
-                    status[parts[1]] = "queued"
-                    pending.put((parts[1], query.get("screen", ["1"])[0] != "0", recorded))
+                with lock:
+                    if parts[1] not in active:
+                        analysis = active[parts[1]] = Analysis()
+                        status[parts[1]] = "queued"
+                        pending.put((parts[1], query.get("screen", ["1"])[0] != "0", recorded, analysis))
+                self.reply(200, b"{}")
+            elif len(parts) == 3 and parts[0] == "jobs" and self.folder(parts[1]) and parts[2] == "stop":
+                if length:
+                    self.close_connection = True
+                    return self.reply(400, b'{"error": "Stop requests cannot include a body."}')
+                with lock:
+                    stop(parts[1])
                 self.reply(200, b"{}")
             else:
                 self.rfile.read(length)
@@ -217,13 +303,22 @@ def serve(root: Path, port: int, open_browser: bool) -> None:
                 return self.reply(400, json.dumps({"error": str(error)}).encode())
             self.reply(200, b"{}")
 
-    threading.Thread(target=work, daemon=True).start()
-    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
-    url = f"http://127.0.0.1:{port}/"
-    print(f"screenscribe is running at {url}  (recordings and transcripts: {root})\nPress Ctrl+C to stop.")
-    if open_browser:
-        webbrowser.open(url)
-    try:
-        server.serve_forever()
-    except KeyboardInterrupt:
-        print("\nStopped.")
+    with ThreadingHTTPServer(("127.0.0.1", port), Handler) as server:
+        port = server.server_port
+        worker = threading.Thread(target=work, daemon=True)
+        worker.start()
+        url = f"http://127.0.0.1:{port}/"
+        print(f"screenscribe is running at {url}  (recordings and transcripts: {root})\nPress Ctrl+C to stop.",
+              flush=True)
+        try:
+            if open_browser:
+                webbrowser.open(url)
+            server.serve_forever()
+        except KeyboardInterrupt:
+            print("\nStopped.")
+        finally:
+            with lock:
+                for job in list(active):
+                    stop(job)
+                pending.put(None)
+            worker.join()

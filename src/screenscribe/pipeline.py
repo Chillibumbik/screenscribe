@@ -1,6 +1,8 @@
 """The whole job for one recording: speech, speakers, screen text, merged outputs."""
 
+import json
 import os
+import sys
 from datetime import datetime
 from pathlib import Path
 
@@ -14,7 +16,8 @@ def default_threads() -> int:
 
 
 def process(source, out_dir=None, threads: int = 0, screen: bool = True,
-            progress=lambda message: None, *, recorded: datetime | None = None) -> dict[str, Path]:
+            progress=lambda message: None, *, recorded: datetime | None = None,
+            media_dir: Path | None = None) -> dict[str, Path]:
     """Transcribe `source` and write <name>.md/.html/.json into `out_dir` (default: next to it)."""
     from .screen import read_screens  # heavy imports: keep `--help` and the web page fast
     from .speech import transcribe
@@ -36,4 +39,17 @@ def process(source, out_dir=None, threads: int = 0, screen: bool = True,
         progress("Checking meetings and deadlines")
         ask = llm.asker(threads)
     progress("Writing the transcript")
-    return timeline.write(out_dir / source.stem, source, segments, screens, length, recorded=recorded, ask=ask)
+    return timeline.write(out_dir / source.stem, source, segments, screens, length, recorded=recorded, ask=ask, media_dir=media_dir)
+
+
+if __name__ == "__main__":
+    # The local web server gives each analysis its own process so native models can be stopped.
+    source, staging, screen, recorded = sys.argv[1:]
+    try:
+        process(source, staging, screen=screen == "1",
+                progress=lambda message: print(json.dumps({"progress": message}), flush=True),
+                recorded=datetime.fromisoformat(recorded) if recorded else None,
+                media_dir=Path(source).parent)
+    except Exception as error:
+        print(json.dumps({"error": str(error)}), flush=True)
+        raise

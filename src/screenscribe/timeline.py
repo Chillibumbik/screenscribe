@@ -177,7 +177,7 @@ def page(name: str, chapters: list[dict], screens: list[dict], duration: float, 
 
 
 def write(stem: Path, source: Path, segments: list[dict], screens: list[dict], duration: float,
-          recorded: datetime | None = None, ask=None) -> dict[str, Path]:
+          recorded: datetime | None = None, ask=None, *, media_dir: Path | None = None) -> dict[str, Path]:
     """Write <stem>.md, <stem>.html and <stem>.json; return their paths by extension."""
     chapters = build(segments, screens)
     events = calendar.find(segments, recorded, ask) if recorded is not None else []
@@ -187,7 +187,7 @@ def write(stem: Path, source: Path, segments: list[dict], screens: list[dict], d
            "screens": [{name: value for name, value in screen.items() if name != "image"} for screen in screens],
            "events": events}
     try:
-        media = quote(Path(os.path.relpath(source, stem.parent)).as_posix())
+        media = quote(Path(os.path.relpath(source, media_dir or stem.parent)).as_posix())
     except ValueError:  # Windows: the output folder is on another drive
         media = source.resolve().as_uri()
     outputs = {
