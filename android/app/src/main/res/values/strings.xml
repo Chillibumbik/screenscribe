@@ -8,6 +8,15 @@
     <string name="copy">Copy</string>
     <string name="copied">Transcript copied</string>
     <string name="save">Save</string>
+    <string name="history_summary">Meeting summary</string>
+    <string name="history_tasks">Action items</string>
+    <string name="history_no_tasks">No explicit assignments found.</string>
+    <string name="history_unspecified">unspecified</string>
+    <string name="history_task_details">Assignee — %1$s · Due — %2$s</string>
+    <string name="history_edit">Edit a line</string>
+    <string name="history_choose_line">Choose a line to edit</string>
+    <string name="history_edit_empty">Enter text to save.</string>
+    <string name="history_edit_conflict">This line has changed. Copy your text and reopen the transcript.</string>
     <string name="save_description">Save to shared history</string>
     <string name="shared_history">Shared history</string>
     <string name="voices">Voices</string>

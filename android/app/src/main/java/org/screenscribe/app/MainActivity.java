@@ -446,9 +446,13 @@ public final class MainActivity extends Language.Screen {
             failed = false;
             message = Language.text(context, R.string.saving);
             update();
+            LocalDateTime recordingDate = recorded;
             new Thread(() -> {
                 try {
                     JSONObject payload = new JSONObject().put("title", name).put("transcript", result);
+                    if (recordingDate != null) {
+                        payload.put("recorded", recordingDate.toLocalDate().toString());
+                    }
                     client.request("/api/history/" + id, payload);
                     main.post(() -> published(Language.text(context, R.string.saved), false));
                 } catch (Exception error) {

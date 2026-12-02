@@ -16,8 +16,12 @@ print(json.dumps({"progress": "Analyzing test recording"}), flush=True)
 if source.name == "slow.wav":
     (staging / "slow.md").write_text("unfinished", encoding="utf-8")
     time.sleep(30)
-for ext in (".md", ".html", ".json"):
+for ext in (".md", ".html"):
     (staging / (source.stem + ext)).write_text("complete", encoding="utf-8")
+(staging / (source.stem + ".json")).write_text(json.dumps({
+    "file": source.name,
+    "segments": [{"start": 2, "speaker": 1, "text": "Проверка результата из веб приложения."}],
+}), encoding="utf-8")
 """, encoding="utf-8")
     root = tmp_path / "jobs"
     command = """
@@ -43,7 +47,7 @@ serve(Path(sys.argv[1]), 0, False)
                     with urlopen(origin + "/jobs", timeout=5) as response:
                         row = next(item for item in json.load(response)["jobs"] if item["id"] == job)
                     if row["state"] == expected:
-                        return
+                        return row
                     time.sleep(0.02)
                 assert row["state"] == expected, row
 
@@ -72,7 +76,19 @@ serve(Path(sys.argv[1]), 0, False)
 
             post(f"/jobs/{slow}/stop")
             state(slow, "stopped")
-            state(quick, "done")
+            output = state(quick, "done")
+            entry = "/api/history/" + output["review"]
+            with urlopen(origin + entry, timeout=5) as response:
+                before = json.load(response)["transcript"]
+            with urlopen(origin + "/history/" + output["review"], timeout=5) as response:
+                assert "Краткая сводка" in response.read().decode()
+            payload = json.dumps({"line": 0, "expected": before, "text": "Я проверю тест завтра."}).encode()
+            request = Request(origin + entry + "/line", data=payload, method="PUT",
+                              headers={"X-Screenscribe": "1", "Content-Type": "application/json"})
+            with urlopen(request, timeout=5) as response:
+                assert response.status == 204
+            with urlopen(origin + entry, timeout=5) as response:
+                assert json.load(response)["tasks"][0]["text"] == "Проверю тест"
             assert (root / slow / "slow.wav").read_bytes() == b"test recording"
             assert not (root / slow / "slow.md").exists()
             assert not list((root / slow).glob(".analysis-*"))

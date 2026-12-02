@@ -44,7 +44,7 @@ After a transcription, sentences that set up a meeting or a deadline ("созв�
 завтра в 10:30", "дедлайн в пятницу") appear as cards above the transcript. A tap
 opens the phone's calendar with the event filled in, or Google Calendar on the web
 when no calendar app is installed. The rules match `src/screenscribe/events.py`;
-dates count from the file's modification time.
+dates count from the recording date selected in the app.
 
 ## Shared history
 
@@ -53,6 +53,12 @@ password, and tap **Connect and refresh**. Tap a transcript to read it. To send
 an Android transcript to the same history, use **Save** after the
 transcription completes. Desktop entries have speaker labels when the desktop
 recognizer produces them. Local Android transcription still works offline.
+
+Open a saved entry to see its meeting summary and action items. To correct a
+line, tap **Edit a line** and choose the timestamped text. Reopening the same
+entry on the web displays the correction and recalculates the notes. When you
+select the recording date before saving, the history service can resolve
+relative deadlines such as “tomorrow.”
 
 For a local debug test with ADB, start the desktop history service and run
 `adb reverse tcp:8766 tcp:8766`. Enter `http://127.0.0.1:8766` in the debug

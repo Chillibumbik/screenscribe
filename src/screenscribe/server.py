@@ -24,6 +24,8 @@ from importlib import resources
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
+from . import history
+
 OUTPUTS = (".md", ".html", ".json")
 
 
@@ -37,6 +39,7 @@ SAFE = re.compile(r"[\w][\w.\- ]*")  # one path segment: no slashes, no leading 
 
 def serve(root: Path, port: int, open_browser: bool) -> None:
     root.mkdir(parents=True, exist_ok=True)
+    history.init_db(root)
     pending: queue.Queue = queue.Queue()
     status: dict[str, str] = {}
     active: dict[str, Analysis] = {}
@@ -133,7 +136,11 @@ def serve(root: Path, port: int, open_browser: bool) -> None:
             if state is None:
                 state = ("error" if message.startswith("error") else "working" if message
                          else "done" if done.exists() else "idle")
-            found.append({"id": folder.name, "name": source.name, "state": state, "message": message})
+            row = {"id": folder.name, "name": source.name, "state": state, "message": message}
+            report = done.with_suffix(".json")
+            if state == "done" and report.is_file():
+                row["review"] = history.desktop_id(root, report)
+            found.append(row)
         return found
 
     class Handler(BaseHTTPRequestHandler):
@@ -173,6 +180,16 @@ def serve(root: Path, port: int, open_browser: bool) -> None:
                 self.reply(200, page, "text/html; charset=utf-8")
             elif parts == ["jobs"]:
                 self.reply(200, json.dumps({"dir": str(root), "jobs": jobs()}).encode())
+            elif parts == ["review.js"]:
+                self.reply(200, history.review_asset("review.js"), "text/javascript; charset=utf-8")
+            elif len(parts) == 2 and parts[0] == "history" and history.DESKTOP_ID.fullmatch(parts[1]) and history.find(root, parts[1]):
+                self.reply(200, history.review_asset("review.html"), "text/html; charset=utf-8")
+            elif parts[:2] == ["api", "history"] and len(parts) == 3 and history.DESKTOP_ID.fullmatch(parts[2]):
+                entry = history.find(root, parts[2])
+                if entry is None:
+                    return self.reply(404)
+                self.reply(200, json.dumps(history.details(root, entry), ensure_ascii=False).encode(),
+                           "application/json; charset=utf-8", {"Cache-Control": "no-store"})
             elif parts == ["voice-profiles"]:
                 from .voice import profiles
 
@@ -181,6 +198,15 @@ def serve(root: Path, port: int, open_browser: bool) -> None:
                 self.send_file(self.folder(parts[1]) / parts[2])
             else:
                 self.reply(404, b'{"error": "not found"}')
+
+        def do_PUT(self) -> None:
+            if not self.allowed():
+                return
+            parts = urlsplit(self.path).path.strip("/").split("/")
+            if parts[:2] == ["api", "history"] and len(parts) == 4 and parts[3] == "line" and history.DESKTOP_ID.fullmatch(parts[2]):
+                return history.handle_edit(self, root, parts[2])
+            self.close_connection = True
+            self.reply(404)
 
         def send_file(self, path: Path) -> None:
             if not path.is_file():

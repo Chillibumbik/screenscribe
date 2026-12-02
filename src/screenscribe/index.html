@@ -49,6 +49,14 @@ label { display: block; margin-top: 10px; font-size: .9rem; }
   </div>
   <div class="card">
     <p><strong>Record this screen</strong> <span class="muted" id="timer"></span></p>
+    <label>What are you recording?
+      <select id="platform">
+        <option value="">Screen or demo</option>
+        <option value="Telemost">Yandex Telemost</option>
+        <option>Zoom</option>
+        <option value="Teams">Microsoft Teams</option>
+      </select>
+    </label>
     <button class="primary" id="record">Start recording</button>
     <label><input type="checkbox" id="mic" checked> also record my microphone</label>
     <p class="muted">To capture the other participants, share a browser tab with "Also share tab audio" (Chrome, Edge), or the whole screen with system audio on Windows.</p>
@@ -109,15 +117,33 @@ drop.addEventListener('dragleave', () => drop.classList.remove('over'));
 drop.addEventListener('drop', event => { event.preventDefault(); drop.classList.remove('over'); upload(event.dataTransfer.files); });
 
 let stopRecording = null;
-byId('record').addEventListener('click', () => (stopRecording ? stopRecording() : record().catch(fail)));
+byId('record').addEventListener('click', async event => {
+  if (stopRecording) return stopRecording();
+  const button = event.currentTarget;
+  button.disabled = true;
+  try { await record(); }
+  catch (error) { fail(error); }
+  finally { button.disabled = false; }
+});
 
 async function record() {
   byId('error').textContent = '';
+  const platform = byId('platform').value;
   const screen = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 5 }, audio: true });
+  if (platform && !screen.getAudioTracks().length) {
+    screen.getTracks().forEach(track => track.stop());
+    throw new Error('Share the call tab and turn on tab audio to record the other participants.');
+  }
   const streams = [screen];
   if (byId('mic').checked) {
     try { streams.push(await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true } })); }
-    catch (error) { fail('Microphone is not available; recording without it.'); }
+    catch (error) {
+      if (platform) {
+        screen.getTracks().forEach(track => track.stop());
+        throw new Error('Allow microphone access to record your voice, or untick the microphone option.');
+      }
+      fail('Microphone is not available; recording without it.');
+    }
   }
   // one audio track out of tab/system sound and the microphone
   const audio = new AudioContext(), mix = audio.createMediaStreamDestination();
@@ -130,7 +156,12 @@ async function record() {
   const recorded = [started.getFullYear(), started.getMonth() + 1, started.getDate()]
     .map(value => String(value).padStart(2, '0')).join('-');
   const stamp = started.toLocaleString('sv').replace(/[: ]/g, '-');
-  const { id } = await post('/jobs?name=' + encodeURIComponent('screen-' + stamp + '.' + extension));
+  const { id } = await post('/jobs?name=' + encodeURIComponent((platform || 'screen') + '-' + stamp + '.' + extension))
+    .catch(error => {
+      streams.forEach(stream => stream.getTracks().forEach(track => track.stop()));
+      audio.close();
+      throw error;
+    });
   // pieces go to disk as they arrive, in order, so a long call never sits in browser memory
   let sent = Promise.resolve();
   recorder.ondataavailable = event => { if (event.data.size) sent = sent.then(() => post('/jobs/' + id + '/data', event.data)); };
@@ -160,6 +191,7 @@ function row(job) {
   add('span', job.name, 'name');
   if (job.state === 'done') {
     const base = '/files/' + encodeURIComponent(job.id) + '/' + encodeURIComponent(job.name.replace(/\.[^.]+$/, ''));
+    if (job.review) add('a', 'Сводка и правки').href = '/history/' + job.review;
     for (const [label, extension] of [['Open transcript', '.html'], ['Markdown', '.md'], ['JSON', '.json']]) {
       const link = add('a', label);
       link.href = base + extension;

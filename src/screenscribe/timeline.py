@@ -186,6 +186,8 @@ def write(stem: Path, source: Path, segments: list[dict], screens: list[dict], d
     raw = {"file": source.name, "duration": duration, "segments": segments,
            "screens": [{name: value for name, value in screen.items() if name != "image"} for screen in screens],
            "events": events}
+    if recorded is not None:
+        raw["recorded"] = recorded.date().isoformat()
     try:
         media = quote(Path(os.path.relpath(source, media_dir or stem.parent)).as_posix())
     except ValueError:  # Windows: the output folder is on another drive

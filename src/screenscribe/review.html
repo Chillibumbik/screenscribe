@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Сводка и расшифровка · ScreenScribe</title>
+<script src="/review.js" defer></script>
+<style>
+:root { color-scheme: light dark; font: 16px/1.55 system-ui; --line: light-dark(#ddd, #444); }
+body { max-width: 62rem; margin: 2rem auto; padding: 0 1rem 2rem; }
+h1, li, p { overflow-wrap: anywhere; }
+h2 { font-size: 1.15rem; }
+section { margin: 2rem 0; }
+button, textarea { font: inherit; }
+button { cursor: pointer; }
+.stamp { font: .85rem ui-monospace, monospace; }
+.tasks dt { font-weight: 650; }
+.tasks dd { margin: 0 0 1em; }
+.speech { list-style: none; padding: 0; }
+.speech li { display: flex; align-items: start; gap: .75rem; justify-content: space-between;
+  padding: .6rem 0; border-top: 1px solid var(--line); scroll-margin-top: 1rem; }
+.speech li:target { background: light-dark(#fff3cf, #444222); }
+.speech button { flex: none; }
+dialog { width: min(32rem, calc(100vw - 4rem)); border: 1px solid var(--line); border-radius: .6rem; }
+textarea { display: block; box-sizing: border-box; width: 100%; margin: .5rem 0; }
+.actions { display: flex; flex-wrap: wrap; gap: .6em; }
+</style>
+</head>
+<body>
+<main>
+<a href="/">Назад к списку</a>
+<h1 id="title">Сводка и расшифровка</h1>
+<p id="status" role="status">Загрузка…</p>
+<section id="review" hidden>
+  <h2>Краткая сводка</h2>
+  <ul id="summary"></ul>
+  <h2>Задачи</h2>
+  <dl id="tasks" class="tasks"></dl>
+  <h2>Расшифровка</h2>
+  <button id="download" type="button">Скачать исправленный текст</button>
+  <ol id="speech" class="speech"></ol>
+</section>
+</main>
+<dialog id="editor" aria-labelledby="edit-title">
+  <form id="edit-form">
+    <h2 id="edit-title">Исправить реплику</h2>
+    <label for="edit-text" id="edit-label">Текст реплики</label>
+    <textarea id="edit-text" rows="4" maxlength="4000" required></textarea>
+    <p id="edit-status" role="alert"></p>
+    <div class="actions">
+      <button id="save" type="submit">Сохранить</button>
+      <button id="cancel" type="button">Отмена</button>
+    </div>
+  </form>
+</dialog>
+</body>
+</html>

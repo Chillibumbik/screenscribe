@@ -96,6 +96,7 @@ final class HistoryClient {
                 connection.setRequestMethod("PUT");
                 connection.setDoOutput(true);
                 connection.setRequestProperty("Content-Type", "application/json");
+                connection.setRequestProperty("X-Screenscribe", "1");
                 connection.setFixedLengthStreamingMode(data.length);
                 try (var output = connection.getOutputStream()) {
                     output.write(data);
@@ -107,6 +108,9 @@ final class HistoryClient {
             }
             if (status == 204) {
                 return "";
+            }
+            if (status == 409) {
+                throw new IOException(Language.text(context, R.string.history_edit_conflict));
             }
             if (status != 200) {
                 throw new IOException(Language.text(context, R.string.error_http, status));
