@@ -10,6 +10,20 @@ from urllib.request import Request, urlopen
 import pytest
 
 
+def test_loopback_server_starts_without_hostname_resolution(monkeypatch):
+    from http.server import BaseHTTPRequestHandler
+
+    from screenscribe.loopback import LoopbackHTTPServer
+
+    def resolve(host):
+        pytest.fail(f"Loopback startup unexpectedly resolves {host}")
+
+    monkeypatch.setattr("socket.getfqdn", resolve)
+    with LoopbackHTTPServer(("127.0.0.1", 0), BaseHTTPRequestHandler) as server:
+        assert (server.server_name, server.server_port) == server.server_address
+        assert server.server_port > 0
+
+
 def test_history_sync(tmp_path):
     job = tmp_path / "desktop"
     job.mkdir()
@@ -20,6 +34,7 @@ def test_history_sync(tmp_path):
     }), encoding="utf-8")
     password = "history-test-password"
     command = (
+        "import faulthandler; faulthandler.dump_traceback_later(8); "
         "from screenscribe.history import serve; "
         "from pathlib import Path; import sys; serve(Path(sys.argv[1]), sys.argv[2], 0)"
     )
@@ -28,7 +43,9 @@ def test_history_sync(tmp_path):
         timer = threading.Timer(10, process.terminate)
         timer.start()
         try:
-            origin = process.stdout.readline().strip().split()[-1].rstrip("/")
+            startup = process.stdout.readline().strip()
+            assert startup.startswith("ScreenScribe history is listening on "), "History server did not start"
+            origin = startup.rsplit(" ", 1)[1].rstrip("/")
         finally:
             timer.cancel()
 

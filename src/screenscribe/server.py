@@ -16,10 +16,12 @@ import time
 import traceback
 import webbrowser
 from datetime import date, datetime, time as day_time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from importlib import resources
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
+
+from .loopback import LoopbackHTTPServer
 
 OUTPUTS = (".md", ".html", ".json")
 SAFE = re.compile(r"[\w][\w.\- ]*")  # one path segment: no slashes, no leading dot
@@ -218,7 +220,7 @@ def serve(root: Path, port: int, open_browser: bool) -> None:
             self.reply(200, b"{}")
 
     threading.Thread(target=work, daemon=True).start()
-    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    server = LoopbackHTTPServer(("127.0.0.1", port), Handler)
     url = f"http://127.0.0.1:{port}/"
     print(f"screenscribe is running at {url}  (recordings and transcripts: {root})\nPress Ctrl+C to stop.")
     if open_browser:
