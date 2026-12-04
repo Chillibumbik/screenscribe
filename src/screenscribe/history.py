@@ -10,12 +10,13 @@ import sqlite3
 from contextlib import closing
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from importlib import resources
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from . import meeting
+from .loopback import LoopbackHTTPServer
 
 UPLOAD_ID = re.compile(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")
 DESKTOP_ID = re.compile(r"[a-f0-9]{64}")
@@ -300,7 +301,7 @@ def serve(root: Path, password: str, port: int = 8766) -> None:
                            (key, title, transcript, recorded))
             self.reply(204)
 
-    with ThreadingHTTPServer(("127.0.0.1", port), Handler) as server:
+    with LoopbackHTTPServer(("127.0.0.1", port), Handler) as server:
         print(f"ScreenScribe history is listening on http://127.0.0.1:{server.server_port}/", flush=True)
         server.serve_forever()
 

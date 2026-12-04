@@ -19,12 +19,13 @@ import traceback
 import webbrowser
 from dataclasses import dataclass
 from datetime import date, datetime, time as day_time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from importlib import resources
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from . import history
+from .loopback import LoopbackHTTPServer
 
 OUTPUTS = (".md", ".html", ".json")
 
@@ -329,7 +330,7 @@ def serve(root: Path, port: int, open_browser: bool) -> None:
                 return self.reply(400, json.dumps({"error": str(error)}).encode())
             self.reply(200, b"{}")
 
-    with ThreadingHTTPServer(("127.0.0.1", port), Handler) as server:
+    with LoopbackHTTPServer(("127.0.0.1", port), Handler) as server:
         port = server.server_port
         worker = threading.Thread(target=work, daemon=True)
         worker.start()
