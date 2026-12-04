@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Main screen -->
+    <string name="tagline">Расшифровка встреч на телефоне. Работает без интернета.</string>
+    <string name="choose_recording">Выбрать запись</string>
+    <string name="stop">Остановить</string>
+    <string name="stopping">Останавливаю…</string>
+    <string name="copy">Копировать</string>
+    <string name="copied">Текст скопирован</string>
+    <string name="save">Сохранить</string>
+    <string name="save_description">Сохранить в общую историю</string>
+    <string name="shared_history">Общая история</string>
+    <string name="voices">Голоса</string>
+    <string name="voices_description">Голосовые профили</string>
+    <string name="hint_working">Текст появится здесь по мере расшифровки.</string>
+    <string name="hint_empty">1. Запишите встречу диктофоном или записью экрана.\n2. Нажмите \"Выбрать запись\" и выберите файл.\n3. Получите текст с таймкодами и встречи, которые можно добавить в календарь. Интернет не нужен.</string>
+    <string name="add_to_calendar">Добавить в календарь</string>
+    <string name="add_to_calendar_description">Добавить в календарь: %1$s, %2$s</string>
+    <string name="no_calendar">На телефоне нет ни календаря, ни браузера.</string>
+    <string name="default_name">Запись</string>
+    <string name="loading_model">Загружаю модель речи…</string>
+    <string name="transcribed_until">Расшифровано до %s. Не закрывайте приложение.</string>
+    <string name="no_speech">Речь не найдена.</string>
+    <string name="done">Готово.</string>
+    <string name="cancelled">Расшифровка остановлена.</string>
+    <string name="failed">Не удалось расшифровать файл. Попробуйте другой аудио- или видеофайл.</string>
+    <string name="saving">Сохраняю в историю…</string>
+    <string name="saved">Сохранено в общую историю.</string>
+    <string name="save_failed">Не удалось сохранить. %s</string>
+
+    <!-- Language -->
+    <string name="language">Язык</string>
+    <string name="language_description">Язык интерфейса: %s</string>
+    <string name="language_system">Как в системе</string>
+
+    <!-- Shared history -->
+    <string name="history_intro">Расшифровки с компьютера и телефона в одном месте. Записи и голоса остаются на устройствах.</string>
+    <string name="server_hint">Адрес сервера, например https://…</string>
+    <string name="password_hint">Пароль сервера</string>
+    <string name="connect">Подключиться и обновить</string>
+    <string name="history_setup">Введите адрес сервера и пароль. Сервер запускается на компьютере командой \"screenscribe history\".</string>
+    <string name="history_empty">Пока пусто. Сохраните расшифровку кнопкой \"Сохранить\".</string>
+    <string name="history_count">Расшифровок: %d</string>
+    <string name="all_transcripts">Все расшифровки</string>
+    <string name="loading">Загружаю…</string>
+    <string name="history_invalid">Сервер истории прислал непонятный ответ.</string>
+
+    <!-- Voices -->
+    <string name="voices_intro">Запишите на диктофон 10-30 секунд своей речи в тишине и выберите файл. Потом в расшифровках вместо номера появится ваше имя. Профиль хранится только на этом телефоне.</string>
+    <string name="your_name">Ваше имя</string>
+    <string name="choose_sample">Выбрать образец голоса</string>
+    <string name="checking_sample">Проверяю образец голоса…</string>
+    <string name="voice_saved">Голос сохранен.</string>
+    <string name="voice_failed">Не удалось создать профиль голоса.</string>
+    <string name="saved_voices">Сохраненные голоса</string>
+    <string name="no_voices">Пока ни одного. Добавьте свой голос, чтобы в расшифровке было видно, где говорите вы.</string>
+    <string name="remove">Удалить</string>
+    <string name="remove_description">Удалить голос %s</string>
+    <string name="voice_removed">Голос удален. Старые расшифровки не меняются.</string>
+
+    <!-- Errors -->
+    <string name="error_no_audio">В этом файле нет звуковой дорожки.</string>
+    <string name="error_decoder_stuck">Декодер звука перестал отвечать.</string>
+    <string name="error_empty_audio">Звуковая дорожка пустая.</string>
+    <string name="error_bad_format">Декодер вернул неверный формат звука.</string>
+    <string name="error_unsupported_format">Этот формат звука не поддерживается.</string>
+    <string name="error_server_address">Введите HTTPS-адрес сервера без пути, например https://example.org</string>
+    <string name="error_password_short">Введите пароль, заданный на сервере истории (от 16 символов).</string>
+    <string name="error_password_rejected">Сервер истории не принял пароль.</string>
+    <string name="error_http">Сервер истории ответил с ошибкой HTTP %d.</string>
+    <string name="error_too_large">Ответ сервера истории слишком большой.</string>
+    <string name="error_name">Введите имя длиной до 64 символов.</string>
+    <string name="error_sample_long">Образец должен быть не длиннее 45 секунд.</string>
+    <string name="error_sample_short">Нужно хотя бы 8 секунд вашей речи.</string>
+    <string name="error_many_voices">Слышно больше одного голоса. Нужна запись только вашей речи.</string>
+    <string name="error_voice_save">Не удалось сохранить профиль голоса.</string>
+    <string name="error_voice_unclear">Нужно хотя бы 8 секунд разборчивой речи одного человека.</string>
+    <string name="history">История</string>
+    <string name="events_heading">Что добавить в календарь</string>
+    <string name="create_event">Создать событие в календаре</string>
+    <string name="another_event">Другое событие</string>
+    <string name="opened_in_calendar">Открыто в календаре. Нажмите, чтобы открыть еще раз</string>
+    <string name="error_offline">Нет связи с сервером. Проверьте адрес и интернет.</string>
+    <string name="refresh">Обновить</string>
+    <string name="change_server">Сменить сервер</string>
+    <string name="remove_confirm">Удалить голос %s?</string>
+    <string name="cancel_action">Отмена</string>
+    <string name="model_download">Точнее с ИИ на телефоне (550 МБ)</string>
+    <string name="model_downloading">Модель скачивается в фоне, ход видно в уведомлении. Когда закончится, нажмите \"Проверить встречи с ИИ\".</string>
+    <string name="model_check">Проверить встречи с ИИ</string>
+    <string name="checking_meetings">Проверяю встречи локальной моделью…</string>
+    <string name="model_checked">Готово. Встречи проверены локальной моделью.</string>
+    <string name="model_failed">Локальная модель не запустилась, встречи найдены по правилам.</string>
+    <string name="speaker">Спикер %d</string>
+    <string name="speaker_unknown">Спикер ?</string>
+    <string name="choose_recording_date">Выбрать дату записи для подсказок календаря</string>
+    <string name="recording_date">Дата записи %1$s</string>
+    <string name="recording_date_set">Дата записи сохранена.</string>
+</resources>

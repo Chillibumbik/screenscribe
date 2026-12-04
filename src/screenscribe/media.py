@@ -6,16 +6,24 @@ import numpy as np
 SAMPLE_RATE = 16000
 
 
-def load_audio(path) -> np.ndarray:
+def load_audio(path, max_seconds: int | None = None) -> np.ndarray:
     """First audio track as 16 kHz mono float32; empty array if the file has no audio."""
     chunks = []
+    count = 0
     with av.open(str(path)) as container:
         if not container.streams.audio:
             return np.zeros(0, np.float32)
         resampler = av.AudioResampler(format="flt", layout="mono", rate=SAMPLE_RATE)
         for frame in container.decode(audio=0):
-            chunks += [out.to_ndarray()[0] for out in resampler.resample(frame)]
-        chunks += [out.to_ndarray()[0] for out in resampler.resample(None)]
+            for out in resampler.resample(frame):
+                count += out.samples
+                if max_seconds is not None and count > max_seconds * SAMPLE_RATE:
+                    raise ValueError(f"Use a sample no longer than {max_seconds} seconds.")
+                chunks.append(out.to_ndarray()[0])
+        tail = resampler.resample(None)
+        if max_seconds is not None and count + sum(out.samples for out in tail) > max_seconds * SAMPLE_RATE:
+            raise ValueError(f"Use a sample no longer than {max_seconds} seconds.")
+        chunks += [out.to_ndarray()[0] for out in tail]
     return np.concatenate(chunks) if chunks else np.zeros(0, np.float32)
 
 

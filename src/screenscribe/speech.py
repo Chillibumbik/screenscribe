@@ -3,7 +3,7 @@
 import numpy as np
 import sherpa_onnx
 
-from . import models
+from . import models, voice
 from .media import SAMPLE_RATE
 
 MAX_CHUNK = 20.0  # seconds; GigaAM is trained on utterances up to ~25-30 s and degrades beyond
@@ -22,23 +22,7 @@ def transcribe(audio: np.ndarray, threads: int = 4, progress=lambda message: Non
     if not len(audio):
         return []
     progress("Finding who speaks when")
-    diarizer = sherpa_onnx.OfflineSpeakerDiarization(sherpa_onnx.OfflineSpeakerDiarizationConfig(
-        segmentation=sherpa_onnx.OfflineSpeakerSegmentationModelConfig(
-            pyannote=sherpa_onnx.OfflineSpeakerSegmentationPyannoteModelConfig(
-                model=str(models.fetch(models.SEGMENTATION) / "model.onnx")),
-            num_threads=threads),
-        embedding=sherpa_onnx.SpeakerEmbeddingExtractorConfig(
-            model=str(models.fetch(models.EMBEDDING)), num_threads=threads),
-        # The number of speakers is found by threshold, and 0.8 errs on the safe side. At 0.9
-        # two different voices were merged into one speaker in two of four test runs, which
-        # the reader cannot undo; at 0.8 a voice is sometimes split instead (the pieces are
-        # small, see `stray`, and two numbers can be given one name in the viewer). The
-        # library default of 0.5 splits far more. A fixed num_clusters is not offered: asking
-        # for 3 returned 2 on the sample, as stray segments take a cluster of their own.
-        clustering=sherpa_onnx.FastClusteringConfig(num_clusters=-1, threshold=0.8),
-        min_duration_on=0.3,
-        min_duration_off=0.5,
-    ))
+    diarizer = make_diarizer(threads)
 
     def on_chunk(done: int, total: int) -> int:
         if done * 10 // total != (done - 1) * 10 // total:  # every 10%, not every chunk
@@ -49,7 +33,8 @@ def transcribe(audio: np.ndarray, threads: int = 4, progress=lambda message: Non
     talk = {}
     for turn in turns:
         talk[turn.speaker] = talk.get(turn.speaker, 0.0) + turn.end - turn.start
-    unknown = stray(talk)
+    names = voice.identify(audio, turns, threads)
+    unknown = stray(talk) - names.keys()
 
     folder = models.fetch(models.ASR)
     recognizer = sherpa_onnx.OfflineRecognizer.from_transducer(
@@ -71,9 +56,31 @@ def transcribe(audio: np.ndarray, threads: int = 4, progress=lambda message: Non
             for begin, finish, text in sentences(stream.result.tokens, stream.result.timestamps, start, end):
                 known = turn.speaker not in unknown
                 speaker = numbers.setdefault(turn.speaker, len(numbers) + 1) if known else 0
-                segments.append({"start": begin, "end": finish, "speaker": speaker, "text": text})
+                segment = {"start": begin, "end": finish, "speaker": speaker, "text": text}
+                if turn.speaker in names:
+                    segment["speaker_name"] = names[turn.speaker]
+                segments.append(segment)
     return segments
 
+
+def make_diarizer(threads: int):
+    return sherpa_onnx.OfflineSpeakerDiarization(sherpa_onnx.OfflineSpeakerDiarizationConfig(
+        segmentation=sherpa_onnx.OfflineSpeakerSegmentationModelConfig(
+            pyannote=sherpa_onnx.OfflineSpeakerSegmentationPyannoteModelConfig(
+                model=str(models.fetch(models.SEGMENTATION) / "model.onnx")),
+            num_threads=threads),
+        embedding=sherpa_onnx.SpeakerEmbeddingExtractorConfig(
+            model=str(models.fetch(models.EMBEDDING)), num_threads=threads),
+        # The number of speakers is found by threshold, and 0.8 errs on the safe side. At 0.9
+        # two different voices were merged into one speaker in two of four test runs, which
+        # the reader cannot undo; at 0.8 a voice is sometimes split instead (the pieces are
+        # small, see `stray`, and two numbers can be given one name in the viewer). The
+        # library default of 0.5 splits far more. A fixed num_clusters is not offered: asking
+        # for 3 returned 2 on the sample, as stray segments take a cluster of their own.
+        clustering=sherpa_onnx.FastClusteringConfig(num_clusters=-1, threshold=0.8),
+        min_duration_on=0.3,
+        min_duration_off=0.5,
+    ))
 
 def stray(talk: dict[int, float]) -> set[int]:
     """Voices too small to be a participant, given the seconds each one spoke.

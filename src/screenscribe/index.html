@@ -55,8 +55,24 @@ label { display: block; margin-top: 10px; font-size: .9rem; }
   </div>
 </div>
 <label><input type="checkbox" id="screen" checked> also read the text on the screen (untick for speech only: faster)</label>
+<label>Recording date for imported files (optional, enables calendar suggestions)
+  <input type="date" id="recorded-date">
+</label>
 <p id="error" role="alert"></p>
 
+<h2>Voice profiles</h2>
+<div class="card">
+  <form id="voice-form">
+    <label for="voice-name">Your name</label>
+    <input id="voice-name" maxlength="64" required>
+    <label for="voice-sample">Your voice sample (10–30 seconds)</label>
+    <input type="file" id="voice-sample" accept="audio/*,video/*" required>
+    <button type="submit">Save voice profile</button>
+  </form>
+  <p class="muted">Speak alone in a quiet room. Saving the same name replaces that profile.</p>
+  <ul id="voice-profiles"></ul>
+  <p id="voice-status" role="status"></p>
+</div>
 <h2>Recordings</h2>
 <ul id="jobs"></ul>
 <p class="muted" id="dir"></p>
@@ -70,15 +86,17 @@ async function post(url, body) {
   if (!response.ok) throw new Error('The local server refused the request (' + response.status + ')');
   return response.json();
 }
-const start = id => post('/jobs/' + id + '/start?screen=' + (byId('screen').checked ? 1 : 0)).then(refresh);
+const start = (id, recorded = byId('recorded-date').value) => post('/jobs/' + id + '/start?' +
+  new URLSearchParams({ screen: byId('screen').checked ? '1' : '0', recorded })).then(refresh);
 
 async function upload(files) {
   byId('error').textContent = '';
+  const recorded = byId('recorded-date').value;
   for (const file of files) {
     try {
       const { id } = await post('/jobs?name=' + encodeURIComponent(file.name));
       await post('/jobs/' + id + '/data', file);
-      await start(id);
+      await start(id, recorded);
     } catch (error) { fail(error); }
   }
 }
@@ -108,7 +126,10 @@ async function record() {
   const tracks = [...screen.getVideoTracks(), ...(heard.length ? mix.stream.getAudioTracks() : [])];
   const recorder = new MediaRecorder(new MediaStream(tracks), { videoBitsPerSecond: 1000000, audioBitsPerSecond: 64000 });
   const extension = recorder.mimeType.includes('mp4') ? 'mp4' : 'webm';
-  const stamp = new Date().toLocaleString('sv').replace(/[: ]/g, '-');
+  const started = new Date();
+  const recorded = [started.getFullYear(), started.getMonth() + 1, started.getDate()]
+    .map(value => String(value).padStart(2, '0')).join('-');
+  const stamp = started.toLocaleString('sv').replace(/[: ]/g, '-');
   const { id } = await post('/jobs?name=' + encodeURIComponent('screen-' + stamp + '.' + extension));
   // pieces go to disk as they arrive, in order, so a long call never sits in browser memory
   let sent = Promise.resolve();
@@ -125,7 +146,7 @@ async function record() {
     byId('record').textContent = 'Start recording';
     byId('timer').textContent = '';
     stopRecording = null;
-    sent.then(() => start(id)).catch(fail);
+    sent.then(() => start(id, recorded)).catch(fail);
   };
   stopRecording = () => recorder.stop();
   screen.getVideoTracks()[0].addEventListener('ended', () => stopRecording && stopRecording());  // "Stop sharing" in the browser
@@ -157,6 +178,50 @@ async function refresh() {
     byId('dir').textContent = data.jobs.length ? 'Files are kept in ' + data.dir : 'Nothing here yet.';
   } catch (error) { fail('The local server is not responding. Is "screenscribe serve" still running?'); }
 }
+async function updateVoices() {
+  const response = await fetch('/voice-profiles');
+  const names = await response.json();
+  const rows = names.map(name => {
+    const item = document.createElement('li');
+    const remove = document.createElement('button');
+    remove.textContent = 'Remove';
+    remove.setAttribute('aria-label', 'Remove voice profile for ' + name);
+    remove.onclick = async () => {
+      try {
+        await changeVoice('?action=remove&name=' + encodeURIComponent(name));
+        byId('voice-status').textContent = 'Voice profile removed.';
+      } catch (error) { byId('voice-status').textContent = error.message; }
+    };
+    item.append(name + ' ', remove);
+    return item;
+  });
+  byId('voice-profiles').replaceChildren(...rows);
+}
+
+async function changeVoice(query, body) {
+  const response = await fetch('/voice-profiles' + query,
+    { method: 'POST', body, headers: { 'X-Screenscribe': '1' } });
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error || 'Could not save the voice profile.');
+  await updateVoices();
+}
+
+byId('voice-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  const button = event.submitter;
+  const status = byId('voice-status');
+  button.disabled = true;
+  status.textContent = 'Checking your voice sample…';
+  try {
+    await changeVoice('?name=' + encodeURIComponent(byId('voice-name').value),
+      byId('voice-sample').files[0]);
+    byId('voice-sample').value = '';
+    status.textContent = 'Voice profile saved.';
+  } catch (error) { status.textContent = error.message; }
+  finally { button.disabled = false; }
+});
+updateVoices().catch(error => { byId('voice-status').textContent = error.message; });
+
 refresh();
 setInterval(refresh, 2000);
 </script>
