@@ -66,6 +66,7 @@ label { display: block; margin-top: 10px; font-size: .9rem; }
 <label>Recording date for imported files (optional, enables calendar suggestions)
   <input type="date" id="recorded-date">
 </label>
+<p class="muted">Alt+R — start or stop recording · Alt+O — open files · Alt+X — stop the running analysis</p>
 <p id="error" role="alert"></p>
 
 <h2>Voice profiles</h2>
@@ -117,6 +118,28 @@ drop.addEventListener('dragleave', () => drop.classList.remove('over'));
 drop.addEventListener('drop', event => { event.preventDefault(); drop.classList.remove('over'); upload(event.dataTransfer.files); });
 
 let stopRecording = null;
+document.addEventListener('keydown', event => {
+  if (!event.altKey || event.ctrlKey || event.shiftKey || event.metaKey ||
+      event.repeat || event.isComposing || event.defaultPrevented ||
+      event.target.isContentEditable || event.target.closest('input, textarea, select')) return;
+  switch (event.code) {
+    case 'KeyR':
+      event.preventDefault();
+      byId('record').click();
+      break;
+    case 'KeyO':
+      event.preventDefault();
+      byId('file').click();
+      break;
+    case 'KeyX': {
+      event.preventDefault();
+      const stop = byId('jobs').querySelector('.stop-working');
+      if (stop) stop.click();
+      else fail('No analysis is running.');
+      break;
+    }
+  }
+});
 byId('record').addEventListener('click', async event => {
   if (stopRecording) return stopRecording();
   const button = event.currentTarget;
@@ -179,7 +202,7 @@ async function record() {
     stopRecording = null;
     sent.then(() => start(id, recorded)).catch(fail);
   };
-  stopRecording = () => recorder.stop();
+  stopRecording = () => { if (recorder.state !== 'inactive') recorder.stop(); };
   screen.getVideoTracks()[0].addEventListener('ended', () => stopRecording && stopRecording());  // "Stop sharing" in the browser
   recorder.start(5000);
   byId('record').textContent = 'Stop and transcribe';
@@ -200,7 +223,9 @@ function row(job) {
   } else {
     add('span', job.message || 'not transcribed', 'state' + (job.state === 'error' ? ' error' : ''));
     if (job.state === 'queued' || job.state === 'working') {
-      add('button', 'Stop analysis').addEventListener('click', event => {
+      const stop = add('button', 'Stop analysis', 'stop-' + job.state);
+      if (job.state === 'working') stop.setAttribute('aria-keyshortcuts', 'Alt+X');
+      stop.addEventListener('click', event => {
         event.currentTarget.disabled = true;
         post('/jobs/' + encodeURIComponent(job.id) + '/stop?run=' + job.run).then(refresh).catch(error => {
           fail(error);
