@@ -202,11 +202,14 @@ function row(job) {
     if (job.state === 'queued' || job.state === 'working') {
       add('button', 'Stop analysis').addEventListener('click', event => {
         event.currentTarget.disabled = true;
-        post('/jobs/' + encodeURIComponent(job.id) + '/stop').then(refresh).catch(error => {
+        post('/jobs/' + encodeURIComponent(job.id) + '/stop?run=' + job.run).then(refresh).catch(error => {
           fail(error);
           refresh();
         });
       });
+    } else if (job.retry && !stopRecording) {
+      add('button', 'Retry analysis').onclick = () =>
+        post('/jobs/' + encodeURIComponent(job.id) + '/start?retry=1').then(refresh).catch(fail);
     } else if (job.state !== 'stopping' && !stopRecording) {
       add('button', 'Transcribe').addEventListener('click', () => start(job.id).catch(fail));
     }

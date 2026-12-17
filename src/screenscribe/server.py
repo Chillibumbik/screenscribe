@@ -10,6 +10,7 @@ import json
 import mimetypes
 import queue
 import re
+import secrets
 import subprocess
 import sys
 import tempfile
@@ -32,10 +33,28 @@ OUTPUTS = (".md", ".html", ".json")
 
 @dataclass
 class Analysis:
+    run_id: str
     process: subprocess.Popen | None = None
     stopped: bool = False
 
 SAFE = re.compile(r"[\w][\w.\- ]*")  # one path segment: no slashes, no leading dot
+
+
+def analysis_options(folder: Path, query: dict) -> tuple[bool, datetime | None]:
+    settings = folder / ".settings.json"
+    retry = query.get("retry") == ["1"]
+    if retry:
+        saved = json.loads(settings.read_text("utf-8"))
+        value, screen = saved["recorded"], saved["screen"]
+    else:
+        value = query.get("recorded", [""])[0]
+        screen = query.get("screen", ["1"])[0] != "0"
+    recorded = datetime.combine(date.fromisoformat(value), day_time.min) if value else None
+    if not retry:
+        temp = settings.with_name(".settings-new.json")
+        temp.write_text(json.dumps({"recorded": value, "screen": screen}), "utf-8")
+        temp.replace(settings)
+    return screen, recorded
 
 
 def serve(root: Path, port: int, open_browser: bool) -> None:
@@ -129,6 +148,7 @@ def serve(root: Path, port: int, open_browser: bool) -> None:
             done = folder / (source.stem + ".html")
             with lock:
                 message = status.get(folder.name, "")
+                analysis = active.get(folder.name)
             state = {
                 "queued": "queued",
                 "Stopping analysis…": "stopping",
@@ -138,6 +158,10 @@ def serve(root: Path, port: int, open_browser: bool) -> None:
                 state = ("error" if message.startswith("error") else "working" if message
                          else "done" if done.exists() else "idle")
             row = {"id": folder.name, "name": source.name, "state": state, "message": message}
+            if analysis:
+                row["run"] = analysis.run_id
+            elif state != "done":
+                row["retry"] = (folder / ".settings.json").is_file()
             report = done.with_suffix(".json")
             if state == "done" and report.is_file():
                 row["review"] = history.desktop_id(root, report)
@@ -279,22 +303,26 @@ def serve(root: Path, port: int, open_browser: bool) -> None:
                         length -= len(chunk)
                 self.reply(200, b"{}")
             elif len(parts) == 3 and parts[0] == "jobs" and self.folder(parts[1]) and parts[2] == "start":
-                try:
-                    value = query.get("recorded", [""])[0]
-                    recorded = datetime.combine(date.fromisoformat(value), day_time.min) if value else None
-                except ValueError:
-                    return self.reply(400, b'{"error": "Invalid recording date."}')
                 with lock:
                     if parts[1] not in active:
-                        analysis = active[parts[1]] = Analysis()
+                        try:
+                            screen, recorded = analysis_options(root / parts[1], query)
+                        except (ValueError, KeyError, TypeError):
+                            return self.reply(400, b'{"error": "Invalid analysis settings."}')
+                        except OSError:
+                            return self.reply(500, b'{"error": "Cannot access analysis settings."}')
+                        analysis = active[parts[1]] = Analysis(secrets.token_hex(16))
                         status[parts[1]] = "queued"
-                        pending.put((parts[1], query.get("screen", ["1"])[0] != "0", recorded, analysis))
+                        pending.put((parts[1], screen, recorded, analysis))
                 self.reply(200, b"{}")
             elif len(parts) == 3 and parts[0] == "jobs" and self.folder(parts[1]) and parts[2] == "stop":
                 if length:
                     self.close_connection = True
                     return self.reply(400, b'{"error": "Stop requests cannot include a body."}')
                 with lock:
+                    analysis = active.get(parts[1])
+                    if analysis and query.get("run") != [analysis.run_id]:
+                        return self.reply(409, b'{"error": "Analysis has changed. Refresh the page."}')
                     stop(parts[1])
                 self.reply(200, b"{}")
             else:

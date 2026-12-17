@@ -3,7 +3,10 @@ import signal
 import subprocess
 import sys
 import time
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
+
+import pytest
 
 
 def test_stopping_analysis_preserves_sources_and_allows_retry(tmp_path):
@@ -20,6 +23,7 @@ for ext in (".md", ".html"):
     (staging / (source.stem + ext)).write_text("complete", encoding="utf-8")
 (staging / (source.stem + ".json")).write_text(json.dumps({
     "file": source.name,
+    "options": sys.argv[3:],
     "segments": [{"start": 2, "speaker": 1, "text": "Проверка результата из веб приложения."}],
 }), encoding="utf-8")
 """, encoding="utf-8")
@@ -58,7 +62,7 @@ serve(Path(sys.argv[1]), 0, False)
 
             slow, quick = create("slow.wav"), create("quick.wav")
             post(f"/jobs/{slow}/start")
-            state(slow, "working")
+            first = state(slow, "working")["run"]
             # Wait for the partial result so the test exercises cancellation during analysis.
             for _ in range(100):
                 if list((root / slow).glob(".analysis-*/slow.md")):
@@ -67,16 +71,18 @@ serve(Path(sys.argv[1]), 0, False)
             else:
                 raise AssertionError("The test analysis did not start")
 
-            post(f"/jobs/{quick}/start")
-            state(quick, "queued")
-            post(f"/jobs/{quick}/stop")
-            state(quick, "stopped")
-            post(f"/jobs/{quick}/start")
+            post(f"/jobs/{quick}/start?screen=0&recorded=2026-12-01")
+            queued = state(quick, "queued")["run"]
+            post(f"/jobs/{quick}/stop?run={queued}")
+            assert state(quick, "stopped")["retry"]
+            post(f"/jobs/{quick}/start?retry=1")
             state(quick, "queued")
 
-            post(f"/jobs/{slow}/stop")
+            post(f"/jobs/{slow}/stop?run={first}")
             state(slow, "stopped")
             output = state(quick, "done")
+            saved = json.loads((root / quick / "quick.json").read_text("utf-8"))
+            assert saved["options"] == ["0", "2026-12-01T00:00:00"]
             entry = "/api/history/" + output["review"]
             with urlopen(origin + entry, timeout=5) as response:
                 before = json.load(response)["transcript"]
@@ -94,8 +100,11 @@ serve(Path(sys.argv[1]), 0, False)
             assert not list((root / slow).glob(".analysis-*"))
             assert (root / quick / "quick.html").read_text() == "complete"
             post(f"/jobs/{slow}/start")
-            state(slow, "working")
-            post(f"/jobs/{slow}/stop")
+            second = state(slow, "working")["run"]
+            with pytest.raises(HTTPError) as stale:
+                post(f"/jobs/{slow}/stop?run={first}")
+            assert stale.value.code == 409
+            post(f"/jobs/{slow}/stop?run={second}")
             state(slow, "stopped")
         finally:
             # SIGINT lets serve clean up any active child if an assertion fails.
